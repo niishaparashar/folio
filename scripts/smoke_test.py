@@ -92,7 +92,8 @@ call("POST", "/api/ai/analyze-writing/", 400, {"content": "!" * 80})
 analysis = call("POST", "/api/ai/analyze-writing/", 200, {
     "content": "A quiet garden encourages reflection. I often find that a little sunlight helps me focus. This example contains enough ordinary words to test a writing style analysis without claiming to measure authorship."
 })
-assert "metrics" in analysis and "disclaimer" in analysis and "human_percent" not in analysis
+assert "metrics" in analysis and "not probabilities of authorship" in analysis["disclaimer"]
+assert analysis["human_percent"] + analysis["ai_percent"] == 100 and len(analysis["criteria"]) == 6
 new = call("POST", "/api/auth/token/refresh/", 200, {"refresh": a["refresh"]})
 call("POST", "/api/auth/token/refresh/", 401, {"refresh": a["refresh"]})
 call("POST", "/api/auth/logout/", 204, {"refresh": new["refresh"]})

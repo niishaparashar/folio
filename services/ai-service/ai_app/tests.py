@@ -1,5 +1,7 @@
 import json
 import os
+import httpx
+from groq import AuthenticationError, NotFoundError, RateLimitError
 from types import SimpleNamespace
 from unittest.mock import patch
 
@@ -21,19 +23,24 @@ RESEARCH = {
 
 
 class StyleMetricTests(SimpleTestCase):
-    def test_measured_metrics_without_authorship_claims(self):
+    def test_original_six_scores_and_descriptive_metrics(self):
         result = analyze_writing(SAMPLE)
         self.assertNotIn("error", result)
-        self.assertNotIn("human_percent", result)
-        self.assertNotIn("ai_percent", result)
-        self.assertNotIn("verdict", result)
+        self.assertEqual(result["human_percent"], 34)
+        self.assertEqual(result["ai_percent"], 66)
+        self.assertEqual(set(result["criteria"]), {"burstiness", "vocabulary_diversity", "hedge_phrases",
+            "human_markers", "punctuation_variety", "sentence_uniformity"})
+        self.assertEqual(sum(c["weight"] for c in result["criteria"].values()), 100)
+        weighted = sum(c["score"] * c["weight"] for c in result["criteria"].values())
+        self.assertEqual(result["human_percent"], round(weighted))
+        self.assertTrue(all(0 <= c["score"] <= 1 for c in result["criteria"].values()))
         self.assertEqual(result["sentence_count"], 3)
         self.assertEqual(result["metrics"]["filler_phrases"]["value"], 1)
         self.assertEqual(result["metrics"]["personal_voice"]["value"], 2)
         self.assertGreater(result["metrics"]["sentence_variation"]["value"], 0)
         self.assertGreater(result["metrics"]["vocabulary_diversity"]["value"], 0)
         self.assertTrue(result["suggestions"])
-        self.assertIn("not writing quality", result["disclaimer"])
+        self.assertIn("not probabilities of authorship", result["disclaimer"])
 
     def test_short_sentence_sample_has_null_spread(self):
         passage = "Here is a longer passage, with many ordinary English words for a single illustrative sentence."
@@ -70,7 +77,8 @@ class AiEndpointTests(SimpleTestCase):
                 self.assertEqual(self.client.post(route, data, format="json").status_code, 400)
         response = self.client.post(route, {"content": SAMPLE}, format="json")
         self.assertEqual(response.status_code, 200)
-        self.assertNotIn("verdict", response.json())
+        self.assertEqual(response.json()["human_percent"] + response.json()["ai_percent"], 100)
+        self.assertEqual(len(response.json()["criteria"]), 6)
         self.assertEqual(response.json()["metrics"]["filler_phrases"]["value"], 1)
 
     def test_analyzer_rate_limit(self):
@@ -85,7 +93,7 @@ class AiEndpointTests(SimpleTestCase):
         groq.assert_not_called()
 
     @patch("ai_app.views.Groq")
-    @patch.dict(os.environ, {"GROQ_API_KEY": "disposable-test"})
+    @patch.dict(os.environ, {"GROQ_API_KEY": "disposable-test", "GROQ_MODEL": ""})
     def test_research_returns_unverified_questions(self, groq):
         self.authenticate()
         create = groq.return_value.chat.completions.create
@@ -98,6 +106,8 @@ class AiEndpointTests(SimpleTestCase):
         self.assertIn("### Background questions", payload["content"])
         self.assertIn("What evidence should", payload["content"])
         self.assertEqual(create.call_args.kwargs["response_format"], {"type": "json_object"})
+        self.assertEqual(create.call_args.kwargs["model"], "openai/gpt-oss-20b")
+        self.assertEqual(create.call_args.kwargs["reasoning_effort"], "low")
         self.assertIn("Never write a blog draft", create.call_args.kwargs["messages"][0]["content"])
         self.assertEqual(groq.call_args.kwargs["timeout"], 20.0)
 
@@ -107,8 +117,29 @@ class AiEndpointTests(SimpleTestCase):
         for data in [{"topic": 123}, {"topic": 201 * "a"}, {"topic": "   "}, ["invalid"]]:
             self.assertEqual(self.client.post("/api/ai/generate-blog/", data, format="json").status_code, 400)
         with patch.dict(os.environ, {"GROQ_API_KEY": ""}):
-            self.assertEqual(self.client.post("/api/ai/generate-blog/", {"topic": "Urban trees"}, format="json").status_code, 503)
+            response = self.client.post("/api/ai/generate-blog/", {"topic": "Urban trees"}, format="json")
+            self.assertEqual(response.status_code, 503)
+            self.assertIn("GROQ_API_KEY", response.json()["error"])
         groq.assert_not_called()
+
+    @patch("ai_app.views.Groq")
+    @patch.dict(os.environ, {"GROQ_API_KEY": "disposable-test"})
+    def test_research_provider_errors_are_actionable_and_redacted(self, groq):
+        self.authenticate()
+        for exc_class, status_code, expected in [
+            (AuthenticationError, 503, "API key"),
+            (NotFoundError, 503, "GROQ_MODEL"),
+            (RateLimitError, 429, "rate limit"),
+        ]:
+            with self.subTest(exc_class=exc_class):
+                upstream = httpx.Response(400, request=httpx.Request("POST", "https://api.groq.com"))
+                groq.return_value.chat.completions.create.side_effect = exc_class(
+                    "sensitive provider body", response=upstream, body={"api_key": "do-not-disclose"}
+                )
+                response = self.client.post("/api/ai/generate-blog/", {"topic": "Urban trees"}, format="json")
+                self.assertEqual(response.status_code, status_code)
+                self.assertIn(expected, response.json()["error"])
+                self.assertNotIn("sensitive provider body", response.json()["error"])
 
     @patch("ai_app.views.Groq")
     @patch.dict(os.environ, {"GROQ_API_KEY": "disposable-test"})

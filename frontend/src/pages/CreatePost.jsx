@@ -49,6 +49,7 @@ function Editor({ userId, sessionId, postId, routeDraftId }) {
     const [sourcesError, setSourcesError] = useState('')
     const [loading, setLoading] = useState(false)
     const [aiLoading, setAiLoading] = useState(false)
+    const [researchError, setResearchError] = useState('')
     const [error, setError] = useState('')
     const textareaRef = useRef(null)
     const navigate = useNavigate()
@@ -153,9 +154,11 @@ function Editor({ userId, sessionId, postId, routeDraftId }) {
 
     const handleGenerate = async () => {
         const trimmed = topic.trim()
-        if (!trimmed) { setError('Enter a topic to research'); return }
+        if (aiLoading) return
+        if (!trimmed) { setResearchError('Enter a topic to research'); return }
         setAiLoading(true)
-        setError('')
+        setResearchError('')
+        setShowAiPanel(false)
         try {
             const response = await aiAPI.generateBlog(trimmed)
             if (response.data.content) {
@@ -164,13 +167,10 @@ function Editor({ userId, sessionId, postId, routeDraftId }) {
                 setShowAiPanel(true)
                 setAiDisclaimer(response.data.disclaimer || 'Model-generated notes are unverified. Check independent sources.')
             } else {
-                setError('AI returned no content. Try a different topic.')
+                setResearchError('AI returned no content. Try a different topic.')
             }
         } catch (err) {
-            const status = err.response?.status
-            if (status === 401) setError('Log in before generating AI content.')
-            else if (!err.response) setError('AI service not reachable.')
-            else setError('AI generation failed. Try again.')
+            setResearchError(errorMessage(err, 'AI research is unavailable. Try again.'))
         } finally {
             setAiLoading(false)
         }
@@ -298,29 +298,30 @@ function Editor({ userId, sessionId, postId, routeDraftId }) {
                         Explore a topic with model-generated questions or source lookup. Find sources sends your research topic, not your article, to Wikipedia and Crossref. Verify original sources before citing.
                     </p>
 
-                    <div style={styles.aiRow}>
+                    <div style={styles.aiControls}>
                         <input
                             type="text"
                             value={topic}
                             onChange={(e) => setTopic(e.target.value)}
-                            onKeyDown={(e) => e.key === 'Enter' && handleGenerate()}
+                            onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); handleGenerate() } }}
                             maxLength={200}
                             aria-label="Research topic"
                             placeholder="e.g. History of the printing press"
                             style={styles.aiInput}
                         />
-                        <button
-                            onClick={handleGenerate}
-                            style={aiLoading ? styles.aiButtonDisabled : styles.aiButton}
-                            disabled={aiLoading}
-                        >
-                            {aiLoading ? '...' : 'RESEARCH'}
-                        </button>
+                        <div style={styles.aiActions} data-testid="research-actions">
+                            <button type="button" onClick={handleGenerate}
+                                style={aiLoading ? styles.aiButtonDisabled : styles.aiButton}
+                                disabled={aiLoading}>
+                                {aiLoading ? 'Researching…' : 'AI Research'}
+                            </button>
+                            <button type="button" onClick={findSources} disabled={sourcesLoading}
+                                style={sourcesLoading ? styles.aiButtonDisabled : { ...styles.aiButton, ...styles.aiButtonSecondary }}>
+                                {sourcesLoading ? 'Finding sources…' : 'Find Sources'}
+                            </button>
+                        </div>
                     </div>
-
-                    <button onClick={findSources} disabled={sourcesLoading} style={styles.aiButton}>
-                        {sourcesLoading ? 'FINDING SOURCES…' : 'FIND INDEPENDENT SOURCES'}
-                    </button>
+                    {researchError && <p className="folio-status-error" role="alert">{researchError}</p>}
                     {sourcesError && <p className="folio-status-error" role="alert">{sourcesError}</p>}
                     {sources && <section className="folio-research-sources">
                         <h3>Source results · {sources.topic}</h3>
@@ -559,16 +560,19 @@ const styles = {
     },
     aiDesc: {
         fontSize: 13,
-        color: 'rgba(255,255,255,0.35)',
+        color: '#c9c9c9',
         lineHeight: '1.6',
         marginTop: -8,
         fontFamily: 'DM Sans, sans-serif',
     },
-    aiRow: { display: 'flex', gap: 8 },
+    aiControls: { display: 'grid', gap: 10, minWidth: 0 },
+    aiActions: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 132px), 1fr))', gap: 8 },
     aiInput: {
-        flex: 1,
-        padding: '9px 12px',
-        border: '1px solid rgba(255,255,255,0.1)',
+        width: '100%',
+        boxSizing: 'border-box',
+        minWidth: 0,
+        padding: '12px',
+        border: '1px solid rgba(255,255,255,0.22)',
         backgroundColor: 'rgba(255,255,255,0.04)',
         color: 'rgba(255,255,255,0.8)',
         fontSize: 13,
@@ -577,27 +581,19 @@ const styles = {
         borderRadius: 0,
     },
     aiButton: {
-        padding: '9px 16px',
-        backgroundColor: 'rgba(255,255,255,0.9)',
-        color: '#080808',
-        border: 'none',
-        cursor: 'pointer',
-        fontSize: 9,
-        letterSpacing: '0.2em',
-        fontFamily: 'monospace',
-        fontWeight: 700,
-        whiteSpace: 'nowrap',
+        width: '100%', minHeight: 42, padding: '9px 12px', boxSizing: 'border-box',
+        backgroundColor: '#e8e6e1', color: '#101010', border: '1px solid #e8e6e1',
+        cursor: 'pointer', fontSize: 12, fontFamily: 'DM Sans, sans-serif',
+        fontWeight: 700, textAlign: 'center', whiteSpace: 'normal',
+    },
+    aiButtonSecondary: {
+        backgroundColor: 'transparent', color: '#e8e6e1', border: '1px solid #8f8f8f',
     },
     aiButtonDisabled: {
-        padding: '9px 16px',
-        backgroundColor: 'rgba(255,255,255,0.15)',
-        color: 'rgba(255,255,255,0.3)',
-        border: 'none',
-        cursor: 'not-allowed',
-        fontSize: 9,
-        letterSpacing: '0.2em',
-        fontFamily: 'monospace',
-        whiteSpace: 'nowrap',
+        width: '100%', minHeight: 42, padding: '9px 12px', boxSizing: 'border-box',
+        backgroundColor: '#292929', color: '#b8b8b8', border: '1px solid #505050',
+        cursor: 'not-allowed', fontSize: 12, fontFamily: 'DM Sans, sans-serif',
+        fontWeight: 700, textAlign: 'center', whiteSpace: 'normal',
     },
     aiLoading: {
         flex: 1,

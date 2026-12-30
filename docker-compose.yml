@@ -107,7 +107,7 @@ services:
       <<: *backend-env
       SECRET_KEY: ${AI_SECRET_KEY:?Run python scripts/init_env.py first}
       GROQ_API_KEY: ${GROQ_API_KEY:-}
-      GROQ_MODEL: ${GROQ_MODEL:-llama-3.3-70b-versatile}
+      GROQ_MODEL: ${GROQ_MODEL:-openai/gpt-oss-20b}
     depends_on:
       comment-service:
         condition: service_healthy

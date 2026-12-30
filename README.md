@@ -3,8 +3,7 @@
 An editorial blogging platform for people who want to write in their own voice.
 Folio combines a React interface with Django REST services for accounts, posts,
 comments and research. AI suggests research questions and separately retrieves links from Wikipedia and Crossref; it does **not** write the
-article for the author. Writing analysis exposes descriptive linguistic metrics,
-not a purported probability that a human or AI wrote the text.
+article for the author. Writing analysis exposes the original six-criterion weighted human-like/AI-like style score alongside descriptive linguistic metrics. These are not probabilities of authorship or proof of how much text was written by AI.
 
 ## Run locally with Docker Compose
 
@@ -24,7 +23,7 @@ published. Change `FOLIO_PORT` in `.env` if port 5173 is occupied.
 The generator adds missing settings to your ignored `.env` and never prints or
 overwrites existing credentials. Set `GROQ_API_KEY` in that file only if you want
 model-generated research questions; independent source lookup and the rest of Folio work without a key.
-The model can be configured with `GROQ_MODEL`. No live provider account is
+The default model is `openai/gpt-oss-20b`; override it using `GROQ_MODEL` if your account supports a different model. The previous Llama 3.3 default was retired for non-enterprise accounts ([Groq deprecation notice](https://console.groq.com/docs/deprecations)). No live provider account is
 needed for the tests.
 
 **Upgrading an older local installation:** back up your database first. Keep the
@@ -80,7 +79,7 @@ notification-creation path from browsers.
 | Auth | Register, login, rotating JWT refresh, logout, profile, follow, notifications |
 | Posts | Paginated feed, search, tags, published posts, private drafts, likes |
 | Comments | Comments on verified existing posts; authenticated notification delivery |
-| AI | Bounded writing-style metrics, optional research questions, and real Wikipedia/Crossref source metadata |
+| AI | Six-criterion writing-style heuristic and descriptive metrics, optional research questions, and real Wikipedia/Crossref source metadata |
 
 ## Main API paths
 

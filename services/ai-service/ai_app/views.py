@@ -4,7 +4,7 @@ import os
 import re
 from collections.abc import Mapping
 
-from groq import Groq
+from groq import Groq, AuthenticationError, PermissionDeniedError, NotFoundError, RateLimitError, APITimeoutError, APIConnectionError
 from rest_framework import status
 from rest_framework.decorators import api_view, permission_classes, throttle_classes
 from rest_framework.permissions import IsAuthenticated, AllowAny
@@ -14,7 +14,7 @@ from rest_framework.throttling import SimpleRateThrottle
 from .analyzer import analyze_writing
 
 logger = logging.getLogger(__name__)
-MODEL_DEFAULT = "llama-3.3-70b-versatile"
+MODEL_DEFAULT = "openai/gpt-oss-20b"
 RESEARCH_DISCLAIMER = (
     "Model-generated research prompts only. No web retrieval or source verification was performed. "
     "Check all claims independently using original sources before publishing."
@@ -95,11 +95,12 @@ def generate_blog(request):
     api_key = os.getenv("GROQ_API_KEY")
     if not api_key:
         return Response(
-            {"error": "The research desk is temporarily unavailable."},
+            {"error": "AI research is not configured. Set GROQ_API_KEY in the server environment and recreate the AI service. Find Sources still works without a key."},
             status=status.HTTP_503_SERVICE_UNAVAILABLE,
         )
 
-    model = os.getenv("GROQ_MODEL", MODEL_DEFAULT)
+    model = os.getenv("GROQ_MODEL") or MODEL_DEFAULT
+    model_options = {"reasoning_effort": "low", "max_completion_tokens": 1400} if model.startswith("openai/gpt-oss-") else {"max_completion_tokens": 700}
     try:
         client = Groq(api_key=api_key, timeout=20.0, max_retries=0)
         completion = client.chat.completions.create(
@@ -120,10 +121,26 @@ def generate_blog(request):
                 {"role": "user", "content": json.dumps({"topic": topic}, ensure_ascii=False)},
             ],
             response_format={"type": "json_object"},
-            max_tokens=700,
+            **model_options,
             temperature=0.3,
         )
         notes = format_research_notes(completion.choices[0].message.content)
+    except AuthenticationError:
+        logger.warning("Groq rejected the configured API credential")
+        return Response({"error": "Groq rejected the API key. Verify GROQ_API_KEY in your local environment."},
+                        status=status.HTTP_503_SERVICE_UNAVAILABLE)
+    except (PermissionDeniedError, NotFoundError):
+        logger.warning("The configured Groq model is unavailable to this account")
+        return Response({"error": "The configured Groq model is not available to this account. Check GROQ_MODEL and model permissions."},
+                        status=status.HTTP_503_SERVICE_UNAVAILABLE)
+    except RateLimitError:
+        logger.warning("Groq rate limit reached")
+        return Response({"error": "Groq's rate limit was reached. Try again in a minute."},
+                        status=status.HTTP_429_TOO_MANY_REQUESTS)
+    except (APITimeoutError, APIConnectionError):
+        logger.warning("Groq connection did not complete")
+        return Response({"error": "Could not reach Groq in time. Try again; Find Sources is independent of Groq."},
+                        status=status.HTTP_502_BAD_GATEWAY)
     except Exception as exc:
         # Do not leak provider response bodies, secrets, or personal topic text.
         logger.warning("Research request failed (%s)", type(exc).__name__)
