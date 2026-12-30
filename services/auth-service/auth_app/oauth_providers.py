@@ -3,7 +3,7 @@ import base64
 import hashlib
 import json
 import os
-from urllib.error import URLError
+from urllib.error import HTTPError, URLError
 from urllib.parse import urlencode, urlsplit
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 
@@ -21,7 +21,25 @@ GOOGLE_KEYS = jwt.PyJWKClient('https://www.googleapis.com/oauth2/v3/certs', time
 
 
 class ProviderError(Exception):
-    pass
+    # Only these fixed categories can be surfaced or logged. Never include
+    # raw error descriptions, tokens, provider response bodies, or emails.
+    categories = frozenset({
+        'provider_unavailable', 'provider_configuration', 'provider_code',
+        'provider_response', 'identity_keys', 'identity_claims', 'email_unverified',
+    })
+
+    def __init__(self, category='provider_response'):
+        self.category = category if category in self.categories else 'provider_response'
+        super().__init__(self.category)
+
+
+def provider_error(payload):
+    code = payload.get('error') if isinstance(payload, dict) else None
+    if code in ('invalid_client', 'unauthorized_client', 'incorrect_client_credentials', 'redirect_uri_mismatch'):
+        return ProviderError('provider_configuration')
+    if code in ('invalid_grant', 'bad_verification_code', 'incorrect_code_verifier'):
+        return ProviderError('provider_code')
+    return ProviderError('provider_response')
 
 
 def origin():
@@ -90,8 +108,18 @@ def request_json(url, data=None, bearer=None):
         if len(payload) > 262144:
             raise ProviderError()
         return json.loads(payload)
-    except (URLError, OSError, ValueError, TypeError) as exc:
-        raise ProviderError() from exc
+    except HTTPError as exc:
+        # OAuth token endpoints can signal invalid client/code in a small
+        # JSON HTTP 4xx response; classify only a fixed known error code.
+        try:
+            payload = json.loads(exc.read(8192))
+        except (OSError, ValueError, TypeError):
+            payload = None
+        raise provider_error(payload) from None
+    except (URLError, OSError) as exc:
+        raise ProviderError('provider_unavailable') from exc
+    except (ValueError, TypeError) as exc:
+        raise ProviderError('provider_response') from exc
 
 
 def verified_identity(subject, email):
@@ -110,7 +138,10 @@ def google_identity(token, client_id, nonce):
     try:
         if not isinstance(token, str) or len(token) > 16384:
             raise ProviderError()
-        key = GOOGLE_KEYS.get_signing_key_from_jwt(token)
+        try:
+            key = GOOGLE_KEYS.get_signing_key_from_jwt(token)
+        except jwt.PyJWKClientError as exc:
+            raise ProviderError('identity_keys') from exc
         claims = jwt.decode(
             token, key.key, algorithms=['RS256'], audience=client_id,
             issuer=['https://accounts.google.com', 'accounts.google.com'],
@@ -120,17 +151,22 @@ def google_identity(token, client_id, nonce):
         # Multiple audiences must identify this client as the authorized party.
         if (claims.get('azp') is not None or isinstance(claims['aud'], list)) and claims.get('azp') != client_id:
             raise ProviderError()
-        if claims.get('nonce') != nonce or claims.get('email_verified') is not True:
-            raise ProviderError()
+        if claims.get('nonce') != nonce:
+            raise ProviderError('identity_claims')
+        # Google documents both JSON true and the string "true" in signed
+        # ID-token payloads. Accept exactly those, never truthy values.
+        verified = claims.get('email_verified')
+        if verified is not True and not (isinstance(verified, str) and verified == 'true'):
+            raise ProviderError('email_unverified')
         return verified_identity(claims['sub'], claims['email'])
     except (jwt.PyJWTError, ValueError, TypeError, KeyError, OSError) as exc:
-        raise ProviderError() from exc
+        raise ProviderError('identity_claims') from exc
 
 
 def exchange_identity(provider, code, verifier, nonce):
     config = credentials(provider)
     if not config:
-        raise ProviderError()
+        raise ProviderError('provider_configuration')
     client_id, client_secret = config
     _, token_url, _ = PROVIDERS[provider]
     params = {
@@ -141,7 +177,7 @@ def exchange_identity(provider, code, verifier, nonce):
         params['grant_type'] = 'authorization_code'
     token = request_json(token_url, params)
     if not isinstance(token, dict) or token.get('error'):
-        raise ProviderError()
+        raise provider_error(token)
     if provider == 'google':
         return google_identity(token.get('id_token'), client_id, nonce)
     access = token.get('access_token')
@@ -153,5 +189,5 @@ def exchange_identity(provider, code, verifier, nonce):
         raise ProviderError()
     verified = [record.get('email') for record in emails if isinstance(record, dict) and record.get('verified') is True and record.get('primary') is True]
     if len(verified) != 1:
-        raise ProviderError()
+        raise ProviderError('email_unverified')
     return verified_identity(str(profile['id']), verified[0])
