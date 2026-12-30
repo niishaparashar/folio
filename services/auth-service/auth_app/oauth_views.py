@@ -1,5 +1,6 @@
 """OAuth authorization-code entry, callback and browser-bound completion."""
 import hashlib
+import logging
 import re
 import secrets
 from datetime import timedelta
@@ -11,13 +12,15 @@ from django.utils import timezone
 from rest_framework.decorators import api_view, permission_classes, throttle_classes, authentication_classes
 from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
+from rest_framework.exceptions import Throttled
 from rest_framework_simplejwt.tokens import RefreshToken
 
 from .models import OAuthAttempt, OAuthIdentity, User
 from .oauth_providers import PROVIDERS, ProviderError, authorization_url, credentials, exchange_identity, origin
 from .serializers import UserSerializer
-from .session_views import _RemoteAddressThrottle
+from .session_views import LoginThrottle, _RemoteAddressThrottle
 
+logger = logging.getLogger(__name__)
 COOKIE = 'folio_oauth_attempt'
 COOKIE_PATH = '/api/auth/oauth/'
 USERNAME = re.compile(r'[A-Za-z0-9_.-]{1,50}\Z')
@@ -65,12 +68,21 @@ def same_origin(request):
 
 
 def error(message, status=400, clear=False):
-    response = Response({'detail': message}, status=status)
+    response = Response({'detail': message, **({'restart_required': True} if clear else {})}, status=status)
     return clear_cookie(response) if clear else headers(response)
 
 
 def complete_redirect(result):
     return headers(HttpResponseRedirect('/oauth/complete?result=' + result))
+
+
+def failed_redirect(provider, category):
+    # Never interpolate an arbitrary path/query value or the provider body.
+    name = provider if provider in PROVIDERS else 'unknown'
+    known = ProviderError.categories | {'browser_state', 'provider_denied', 'attempt_expired'}
+    reason = category if category in known else 'provider_response'
+    logger.warning('OAuth callback failed: provider=%s category=%s', name, reason)
+    return complete_redirect('failed&provider=' + name + '&reason=' + reason)
 
 
 def active_user_id(request):
@@ -126,32 +138,34 @@ def callback(request, provider):
     state = request.query_params.get('state', '')
     code = request.query_params.get('code', '')
     browser = browser_digest(request)
-    if not credentials(provider) or not browser or not re.fullmatch(r'[A-Za-z0-9_-]{43}', state):
-        return complete_redirect('failed')
+    if not credentials(provider):
+        return failed_redirect(provider, 'provider_configuration')
+    if not browser or not re.fullmatch(r'[A-Za-z0-9_-]{43}', state):
+        return failed_redirect(provider, 'browser_state')
     with transaction.atomic():
         attempt = OAuthAttempt.objects.select_for_update().filter(
             browser_digest=browser, state_digest=digest(state), provider=provider,
             stage='started', expires_at__gt=timezone.now(),
         ).first()
         if not attempt:
-            return complete_redirect('failed')
+            return failed_redirect(provider, 'browser_state')
         # Claim before any network exchange, preventing concurrent callback replay.
         attempt.stage = 'claimed'
         attempt.save(update_fields=['stage'])
     if request.query_params.get('error') or not code or len(code) > 4096:
         OAuthAttempt.objects.filter(pk=browser, stage='claimed').delete()
-        return clear_cookie(complete_redirect('failed'))
+        return clear_cookie(failed_redirect(provider, 'provider_denied'))
     try:
         subject, email = exchange_identity(provider, code, attempt.verifier, attempt.nonce)
-    except ProviderError:
+    except ProviderError as exc:
         OAuthAttempt.objects.filter(pk=browser, stage='claimed').delete()
-        return clear_cookie(complete_redirect('failed'))
+        return clear_cookie(failed_redirect(provider, exc.category))
     success = OAuthAttempt.objects.filter(pk=browser, stage='claimed', expires_at__gt=timezone.now()).update(
         stage='ready', subject=subject, email=email, verifier='', nonce='',
         expires_at=timezone.now() + timedelta(seconds=COMPLETE_LIFETIME),
     )
     if not success:
-        return clear_cookie(complete_redirect('failed'))
+        return clear_cookie(failed_redirect(provider, 'attempt_expired'))
     # Callback carries no account identifiers or Folio JWTs in the URL.
     response = complete_redirect('ready')
     response.set_cookie(COOKIE, request.COOKIES[COOKIE], max_age=COMPLETE_LIFETIME,
@@ -176,12 +190,49 @@ def exchange(request):
     try:
         with transaction.atomic():
             attempt = OAuthAttempt.objects.select_for_update().filter(
-                pk=browser, stage='ready', expires_at__gt=timezone.now(),
+                pk=browser, stage__in=('ready', 'existing'), expires_at__gt=timezone.now(),
             ).first()
             if not attempt or not credentials(attempt.provider):
                 return error('Authorization expired or was already used. Please start again.', clear=True)
             identity = OAuthIdentity.objects.filter(provider=attempt.provider, subject=attempt.subject).select_related('user').first()
             user_id = active_user_id(request)
+            if attempt.stage == 'existing':
+                # OAuth verified the provider identity, but email alone is not
+                # proof of ownership of an already existing Folio account.
+                # Confirmation uses the same IP throttle as normal password login.
+                matches = list(User.objects.select_for_update().filter(
+                    email__iexact=attempt.email,
+                ).order_by('pk')[:2])
+                if len(matches) != 1 or matches[0].pk != attempt.link_user_id or not matches[0].is_active or not matches[0].has_usable_password():
+                    attempt.delete()
+                    return error('Sign in to your existing Folio account and connect this provider from your profile.', 409, clear=True)
+                user = matches[0]
+                if user_id and user_id != user.pk:
+                    return error('Sign out of the other Folio account, then confirm this connection.', 403)
+                password = request.data.get('password')
+                if password is None:
+                    return headers(Response({'confirm_password': True, 'provider': attempt.provider}))
+                if not isinstance(password, str) or not password or len(password) > 128:
+                    return error('Enter your existing Folio password.')
+                throttle = LoginThrottle()
+                if not throttle.allow_request(request, exchange):
+                    raise Throttled(wait=throttle.wait())
+                # Lock and recheck the connected identity before attempting proof.
+                existing = OAuthIdentity.objects.filter(user=user, provider=attempt.provider).first()
+                if (identity and identity.user_id != user.pk) or (existing and existing.subject != attempt.subject):
+                    attempt.delete()
+                    return error('This provider is already connected to another identity. Use your existing Folio sign-in.', 409, clear=True)
+                if not user.check_password(password):
+                    return error('Incorrect Folio password. Try again or reset it from the sign-in page.')
+                if not identity:
+                    OAuthIdentity.objects.create(user=user, provider=attempt.provider, subject=attempt.subject)
+                refresh = RefreshToken.for_user(user)
+                refresh['username'] = user.username
+                attempt.delete()
+                return clear_cookie(Response({
+                    'user': UserSerializer(user).data,
+                    'tokens': {'access': str(refresh.access_token), 'refresh': str(refresh)},
+                }))
             if attempt.link_user_id:
                 # Check both the original target account and the still-authenticated browser.
                 if user_id != attempt.link_user_id:
@@ -205,9 +256,15 @@ def exchange(request):
             else:
                 # Email alone must never link OAuth to a pre-existing account.
                 # Existing users can sign in normally, then link on their profile.
-                if User.objects.filter(email__iexact=attempt.email).exists():
-                    attempt.delete()
-                    return error('Sign in to your existing Folio account, then connect this provider from your profile.', 409, clear=True)
+                matches = list(User.objects.select_for_update().filter(email__iexact=attempt.email).order_by('pk')[:2])
+                if matches:
+                    if len(matches) != 1 or not matches[0].is_active or not matches[0].has_usable_password():
+                        attempt.delete()
+                        return error('Sign in to your existing Folio account, then connect this provider from your profile.', 409, clear=True)
+                    attempt.stage = 'existing'
+                    attempt.link_user = matches[0]
+                    attempt.save(update_fields=['stage', 'link_user'])
+                    return headers(Response({'confirm_password': True, 'provider': attempt.provider}))
                 if not username:
                     return headers(Response({'choose_username': True, 'provider': attempt.provider}))
                 if not USERNAME.fullmatch(username) or username in ('.', '..') or User.objects.filter(username__iexact=username).exists():
