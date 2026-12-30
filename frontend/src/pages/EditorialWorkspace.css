@@ -209,3 +209,55 @@
         padding-top: 20px;
     }
 }
+
+.folio-editor-page .folio-editor-images {
+    margin-top: 14px;
+    padding-top: 15px;
+    border-top: 1px solid #3c3935;
+}
+.folio-editor-page .folio-editor-image-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(140px, 100%), 1fr));
+    gap: 12px;
+}
+.folio-editor-page .folio-editor-image-preview {
+    min-width: 0;
+    border: 1px solid #3c3935;
+    border-radius: 3px;
+    padding: 8px;
+    background: #1b1918;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    align-items: center;
+}
+.folio-editor-page .folio-editor-image-preview img,
+.folio-editor-page .folio-editor-image-placeholder {
+    width: 100%;
+    height: 112px;
+    object-fit: contain;
+    border-radius: 3px;
+    background: #111111;
+}
+.folio-editor-page .folio-editor-image-placeholder {
+    display: grid;
+    place-items: center;
+    color: #c4bfb6;
+    font-size: 13px;
+    text-align: center;
+}
+.folio-editor-page .folio-editor-image-remove {
+    background: transparent;
+    border: 0;
+    color: #c4bfb6;
+    min-height: 36px;
+    font-size: 12px;
+    text-decoration: underline;
+    text-underline-offset: 3px;
+    cursor: pointer;
+}
+.folio-editor-page .folio-editor-image-status {
+    color: #c4bfb6;
+    font-size: 13px;
+    line-height: 1.5;
+}

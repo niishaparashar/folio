@@ -69,3 +69,14 @@ class Notification(models.Model):
 
     def __str__(self):
         return self.message
+
+
+
+class Avatar(models.Model):
+    """A sanitized, public profile image. Kept separate from User queries."""
+
+    user = models.OneToOneField(
+        User, on_delete=models.CASCADE, primary_key=True, related_name='avatar',
+    )
+    image = models.BinaryField(editable=False)
+    updated_at = models.DateTimeField(auto_now=True)

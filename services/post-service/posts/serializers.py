@@ -1,6 +1,7 @@
 from django.db import transaction
 from rest_framework import serializers
 from .models import Draft, Post, Tag
+from .image_assets import sync_post_images
 
 
 MAX_CONTENT_LENGTH = 100_000
@@ -80,14 +81,18 @@ class PostSerializer(serializers.ModelSerializer):
         tags = validated_data.pop('tags', [])
         post = super().create(validated_data)
         self._set_tags(post, tags)
+        sync_post_images(post)
         return post
 
     @transaction.atomic
     def update(self, instance, validated_data):
         tags = validated_data.pop('tags', None)
+        content_changed = 'content' in validated_data and validated_data['content'] != instance.content
         post = super().update(instance, validated_data)
         if tags is not None:
             self._set_tags(post, tags)
+        if content_changed:
+            sync_post_images(post)
         return post
 
     def get_likes_count(self, obj):

@@ -7,3 +7,5 @@ PyJWT==2.12.1
 python-dotenv==1.2.2
 gunicorn==25.3.0
 redis==7.4.1
+Pillow==13.0.0
+markdown-it-py==4.4.0
