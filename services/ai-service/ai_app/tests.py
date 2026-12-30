@@ -265,6 +265,7 @@ class AiEndpointTests(SimpleTestCase):
 
 
 @override_settings(CACHES={"default": {"BACKEND": "django.core.cache.backends.locmem.LocMemCache", "LOCATION": "folio-source-tests"}})
+@patch.dict(os.environ, {"GROQ_API_KEY": ""})
 class ResearchSourceTests(SimpleTestCase):
     def setUp(self):
         cache.clear()
@@ -330,6 +331,63 @@ class ResearchSourceTests(SimpleTestCase):
         self.assertEqual(request_get.call_args_list[0].kwargs["params"]["srsearch"], "Urban trees & shade")
         self.assertEqual(request_get.call_args_list[1].kwargs["params"]["query.bibliographic"], "Urban trees & shade")
 
+    @patch.dict(os.environ, {"GROQ_API_KEY": "disposable-test", "GROQ_MODEL": ""})
+    @patch("ai_app.research_sources.Groq")
+    @patch("ai_app.research_sources.requests.get")
+    def test_exact_user_question_is_rewritten_and_unrelated_tax_results_are_filtered(self, request_get, groq):
+        question = "why did companies shifting to post quantum encrption"
+        query = "post-quantum cryptography migration"
+        create = groq.return_value.chat.completions.create
+        create.return_value = SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(content=query))])
+        wiki = {"query": {"search": [
+            {"pageid": 135, "title": "Post-quantum cryptography"},
+            {"pageid": 136, "title": "Harvest now, decrypt later",
+             "snippet": "Migration to <span>post-quantum cryptography</span> helps protect data from future decryption."},
+        ]}}
+        papers = {"message": {"items": [
+            {"DOI": "10.1234/tax", "title": ["Did the Tax Cuts and Jobs Act Reduce Profit Shifting by US Multinational Companies?"]},
+            {"DOI": "10.1234/pqc", "title": ["Post-quantum cryptography migration in enterprises"]},
+            {"DOI": "10.1234/intra", "title": ["Intra-Industry Differences I: Why Companies Differ"]},
+        ]}}
+        request_get.side_effect = [self.response(wiki), self.response(papers)]
+        response = self.client.post(self.route, {"topic": question}, format="json")
+        self.assertEqual(response.status_code, 200)
+        result = response.json()
+        self.assertEqual(result["topic"], question)
+        self.assertEqual(result["search_query"], query)
+        self.assertEqual(len(result["sources"]), 3)
+        self.assertEqual({source["title"] for source in result["sources"]},
+                         {"Post-quantum cryptography", "Post-quantum cryptography migration in enterprises", "Harvest now, decrypt later"})
+        self.assertTrue(all("match_text" not in source for source in result["sources"]))
+        self.assertNotIn("Tax Cuts", response.content.decode())
+        self.assertEqual(request_get.call_args_list[0].kwargs["params"]["srsearch"], query)
+        self.assertEqual(request_get.call_args_list[1].kwargs["params"]["query.bibliographic"], query)
+        self.assertEqual(create.call_args.kwargs["messages"][1]["content"], question)
+        self.assertNotIn("response_format", create.call_args.kwargs)
+        self.assertEqual(create.call_count, 1)
+
+    @patch("ai_app.research_sources.Groq")
+    @patch("ai_app.research_sources.requests.get")
+    def test_source_lookup_remains_available_without_groq_key(self, request_get, groq):
+        request_get.side_effect = [self.response(self.wiki), self.response(self.crossref)]
+        response = self.client.post(self.route, {"topic": "Urban trees"}, format="json")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()["search_query"], "Urban trees")
+        self.assertEqual(len(response.json()["sources"]), 2)
+        groq.assert_not_called()
+
+    @patch.dict(os.environ, {"GROQ_API_KEY": "disposable-test"})
+    @patch("ai_app.research_sources.Groq")
+    @patch("ai_app.research_sources.requests.get")
+    def test_source_lookup_falls_back_if_query_rewrite_fails(self, request_get, groq):
+        groq.return_value.chat.completions.create.side_effect = RuntimeError("private provider details")
+        request_get.side_effect = [self.response(self.wiki), self.response(self.crossref)]
+        response = self.client.post(self.route, {"topic": "Urban trees"}, format="json")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()["search_query"], "Urban trees")
+        self.assertEqual(len(response.json()["sources"]), 2)
+        self.assertNotIn("private provider details", response.content.decode())
+
     @patch("ai_app.research_sources.requests.get")
     def test_source_partial_failure_and_all_failure(self, request_get):
         from requests.exceptions import Timeout
@@ -374,6 +432,7 @@ class ResearchSourceTests(SimpleTestCase):
         self.assertEqual(self.client.post(self.route, {"topic": "Urban trees"}, format="json").status_code, 429)
         self.assertEqual(request_get.call_count, 10)
 
+@patch.dict(os.environ, {"GROQ_API_KEY": ""})
 class ResearchEvidenceTests(SimpleTestCase):
     @patch("ai_app.research_brief.get_json")
     def test_provider_extracts_and_abstracts_only(self, get_json):
@@ -392,7 +451,7 @@ class ResearchEvidenceTests(SimpleTestCase):
             return {"message": {"items": [
                 {"DOI": "10.1234/tree", "title": ["Trees and heat"],
                  "abstract": "<jats:p>Vegetation can mitigate urban heat in some locations, but effects vary by climate.</jats:p>"},
-                {"DOI": "10.1234/titleonly", "title": ["Title only"]},
+                {"DOI": "10.1234/titleonly", "title": ["Tree bibliography"], "container-title": ["Urban Studies"]},
             ]}}
         get_json.side_effect = response
         sources, warnings = collect_evidence("Urban trees")
@@ -405,6 +464,29 @@ class ResearchEvidenceTests(SimpleTestCase):
         self.assertFalse(links[2]["evidence_available"])
         self.assertNotIn("evidence", links[1])
         self.assertEqual(links[0]["url"], "https://en.wikipedia.org/?curid=587")
+
+    @patch("ai_app.research_brief.search_query", return_value="post-quantum cryptography migration")
+    @patch("ai_app.research_brief.get_json")
+    def test_ai_evidence_uses_same_focused_query_and_filters_unrelated_records(self, get_json, rewrite):
+        from .research_brief import collect_evidence, model_evidence
+        from .research_sources import WIKIPEDIA_API
+        question = "why did companies shifting to post quantum encrption"
+        def response(url, params):
+            if url == WIKIPEDIA_API:
+                self.assertEqual(params["gsrsearch"], "post-quantum cryptography migration")
+                return {"query": {"pages": [{"pageid": 135, "title": "Post-quantum cryptography",
+                    "extract": "Post-quantum cryptography develops cryptographic algorithms intended to resist quantum attacks."}]}}
+            self.assertEqual(params["query.bibliographic"], "post-quantum cryptography migration")
+            return {"message": {"items": [
+                {"DOI": "10.1234/tax", "title": ["Did the Tax Cuts and Jobs Act Reduce Profit Shifting by US Multinational Companies?"],
+                    "abstract": "The underlying analysis concerns the effects of tax policy on multinational companies and the incentive to relocate income."},
+            ]}}
+        get_json.side_effect = response
+        sources, warnings = collect_evidence(question)
+        self.assertEqual(warnings, [])
+        rewrite.assert_called_once_with(question)
+        self.assertEqual([source["title"] for source in sources], ["Post-quantum cryptography"])
+        self.assertEqual(len(model_evidence(sources)), 1)
 
     @patch("ai_app.research_brief.get_json")
     def test_one_provider_outage_preserves_evidence(self, get_json):

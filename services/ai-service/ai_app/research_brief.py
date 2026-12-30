@@ -8,7 +8,7 @@ import requests
 
 from .research_sources import (
     CROSSREF_API, WIKIPEDIA_API, DOI_PATTERN, SOURCE_LIMIT, SourceProviderError,
-    clean_text, get_json,
+    clean_text, get_json, search_query, relevant_sources,
 )
 
 logger = logging.getLogger(__name__)
@@ -91,9 +91,10 @@ def crossref_evidence(topic):
 
 def collect_evidence(topic):
     """Resolve both fixed providers concurrently. Never fetch model/user-supplied URLs."""
+    query = search_query(topic)
     sources, warnings = [], []
     with ThreadPoolExecutor(max_workers=2) as pool:
-        jobs = [(name, pool.submit(fn, topic)) for name, fn in (
+        jobs = [(name, pool.submit(fn, query)) for name, fn in (
             ("Wikipedia", wikipedia_evidence), ("Crossref", crossref_evidence),
         )]
         for name, job in jobs:
@@ -102,7 +103,7 @@ def collect_evidence(topic):
             except (requests.RequestException, ValueError, SourceProviderError) as exc:
                 logger.warning("Research evidence provider %s failed (%s)", name, type(exc).__name__)
                 warnings.append(f"{name} evidence retrieval was temporarily unavailable.")
-    sources = [{"id": index + 1, **source} for index, source in enumerate(sources)]
+    sources = [{"id": index + 1, **source} for index, source in enumerate(relevant_sources(sources, query))]
     return sources, warnings
 
 

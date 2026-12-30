@@ -305,7 +305,7 @@ function Editor({ userId, sessionId, postId, routeDraftId }) {
                 <div style={styles.aiPanel}>
                     <p style={styles.panelLabel}>AI RESEARCH DESK</p>
                     <p style={styles.aiDesc}>
-                        Ask a question or enter a topic. AI Research answers directly with relevant clickable citations when available and labels unsourced model knowledge. Find Sources returns links alone. Only the entered question or topic is sent to Wikipedia and Crossref; it and retrieved excerpts go to Groq, not your article.
+                        Ask a question or enter a topic. AI Research answers directly with relevant clickable citations when available and labels unsourced model knowledge. Find Sources returns links alone. When Groq is configured, it turns your question into focused search terms for Wikipedia and Crossref. Your article is not sent.
                     </p>
 
                     <div style={styles.aiControls}>
@@ -343,6 +343,7 @@ function Editor({ userId, sessionId, postId, routeDraftId }) {
                             <span aria-hidden="true">{activePanel === 'sources' ? '−' : '+'}</span>
                         </button>
                         <div id="independent-source-results" hidden={activePanel !== 'sources'}>
+                            {sources.search_query && <p><strong>Search terms:</strong> {sources.search_query}</p>}
                             <p>{sources.disclaimer}</p>
                             {sources.warnings?.map(warning => <p key={warning} role="status">{warning}</p>)}
                             {sources.sources?.length ? <ul>{sources.sources.map(source => {

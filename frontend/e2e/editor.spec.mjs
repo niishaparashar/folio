@@ -52,7 +52,7 @@ test('register, sign in, recover a saved draft, publish, edit, and search', asyn
         sourceRequests++
         return route.fulfill({
             status: 200, contentType: 'application/json',
-            body: JSON.stringify({ topic: 'Urban trees', disclaimer: 'Source metadata.',
+            body: JSON.stringify({ topic: 'Urban trees', search_query: 'Urban tree shade', disclaimer: 'Source metadata.',
                 sources: [{ title: 'Independent urban tree source', url: 'https://en.wikipedia.org/wiki/Urban_tree',
                     provider: 'Wikipedia', kind: 'Background', description: 'Independent result.' }] }),
         })
@@ -64,6 +64,7 @@ test('register, sign in, recover a saved draft, publish, edit, and search', asyn
 
     await page.getByRole('button', { name: 'Find Sources' }).click()
     await expect(independentLink).toBeVisible()
+    await expect(page.getByText('Search terms: Urban tree shade', { exact: true })).toBeVisible()
     await expect(brief).toBeHidden()
     await expect(researchHeader).toHaveAttribute('aria-expanded', 'false')
     await expect(sourceHeader).toHaveAttribute('aria-expanded', 'true')
