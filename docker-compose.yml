@@ -50,6 +50,11 @@ services:
       <<: *backend-env
       SECRET_KEY: ${AUTH_SECRET_KEY:?Run python scripts/init_env.py first}
       INTERNAL_SERVICE_KEY: ${INTERNAL_SERVICE_KEY:?Run python scripts/init_env.py first}
+      BREVO_API_KEY: ${BREVO_API_KEY:-}
+      BREVO_SENDER_EMAIL: ${BREVO_SENDER_EMAIL:-}
+      BREVO_SENDER_NAME: ${BREVO_SENDER_NAME:-Folio}
+      FOLIO_EMAIL_OTP_SECRET: ${FOLIO_EMAIL_OTP_SECRET:-}
+      FOLIO_REQUIRE_EMAIL_VERIFICATION: ${FOLIO_REQUIRE_EMAIL_VERIFICATION:-True}
     depends_on:
       db:
         condition: service_healthy

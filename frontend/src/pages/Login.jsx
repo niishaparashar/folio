@@ -3,6 +3,7 @@ import { useNavigate, Link } from 'react-router-dom'
 import { authAPI, errorMessage } from '../api/axios'
 import './ProfileAuth.css'
 import { useAuth } from '../context/AuthContext'
+import PasswordReset from '../components/PasswordReset'
 
 function Login() {
     const [email, setEmail] = useState('')
@@ -10,6 +11,8 @@ function Login() {
     const [showPassword, setShowPassword] = useState(false)
     const [error, setError] = useState('')
     const [loading, setLoading] = useState(false)
+    const [resetting, setResetting] = useState(false)
+    const [notice, setNotice] = useState('')
 
     const { login } = useAuth()
     const navigate = useNavigate()
@@ -44,10 +47,19 @@ function Login() {
                 <div style={styles.divider} />
 
                 <p style={styles.kicker}>SIGN IN · READER ACCESS</p>
-                <h2 style={styles.title}>Welcome back.</h2>
+                <h2 style={styles.title}>{resetting ? 'Reset your password.' : 'Welcome back.'}</h2>
 
                 {error && <div role="alert" style={styles.error}>{error}</div>}
+                {!resetting && notice && <p role="status" style={{ ...styles.footer, marginBottom: 15 }}>{notice}</p>}
 
+                {resetting ? <PasswordReset
+                    initialEmail={email}
+                    onCancel={() => setResetting(false)}
+                    onDone={address => {
+                        setEmail(address); setPassword(''); setResetting(false)
+                        setNotice('Password reset successfully. Sign in with your new password.')
+                    }}
+                /> : <>
                 <form onSubmit={handleSubmit} style={styles.form}>
                     <div style={styles.field}>
                         <label style={styles.label}>EMAIL</label>
@@ -105,6 +117,9 @@ function Login() {
                         {loading ? 'SIGNING IN...' : 'SIGN IN →'}
                     </button>
                 </form>
+                <button type="button" className="folio-otp-link" onClick={() => {
+                    setPassword(''); setError(''); setNotice(''); setResetting(true)
+                }} disabled={loading}>Forgot password?</button>
 
                 <div style={styles.divider} />
 
@@ -112,6 +127,7 @@ function Login() {
                     No account?{' '}
                     <Link to="/register" style={styles.link}>Create one</Link>
                 </p>
+                </>}
             </div>
         </div>
     )

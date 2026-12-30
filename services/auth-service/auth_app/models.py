@@ -80,3 +80,32 @@ class Avatar(models.Model):
     )
     image = models.BinaryField(editable=False)
     updated_at = models.DateTimeField(auto_now=True)
+
+
+class EmailOTPChallenge(models.Model):
+    """One purpose-bound email challenge. No plaintext codes or email addresses."""
+
+    id = models.UUIDField(primary_key=True, editable=False)
+    purpose = models.CharField(max_length=12)
+    email_digest = models.CharField(max_length=64)
+    code_digest = models.CharField(max_length=64, editable=False)
+    eligible = models.BooleanField(default=False)
+    user = models.ForeignKey(User, null=True, blank=True, on_delete=models.CASCADE)
+    created_at = models.DateTimeField(auto_now_add=True)
+    expires_at = models.DateTimeField(db_index=True)
+    attempts_remaining = models.PositiveSmallIntegerField(default=5)
+    consumed_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        indexes = [
+            models.Index(fields=['purpose', 'email_digest'], name='otp_email_purpose_idx'),
+        ]
+
+
+class EmailOTPRate(models.Model):
+    """Persistent rate buckets, locked transactionally across workers."""
+
+    key = models.CharField(max_length=64, primary_key=True)
+    started_at = models.DateTimeField(db_index=True)
+    count = models.PositiveIntegerField(default=0)
+    last_at = models.DateTimeField(null=True, blank=True)

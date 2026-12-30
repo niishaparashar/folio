@@ -1,7 +1,8 @@
-import { useState } from 'react'
+import { useState, useEffect } from 'react'
 import { useNavigate, Link } from 'react-router-dom'
 import { authAPI, errorMessage } from '../api/axios'
 import './ProfileAuth.css'
+import RegistrationVerification from '../components/RegistrationVerification'
 
 function Register() {
     const [email, setEmail] = useState('')
@@ -10,15 +11,74 @@ function Register() {
     const [showPassword, setShowPassword] = useState(false)
     const [error, setError] = useState('')
     const [loading, setLoading] = useState(false)
+    const [config, setConfig] = useState(null)
+    const [challenge, setChallenge] = useState(null)
+    const [code, setCode] = useState('')
+    const [waitUntil, setWaitUntil] = useState(0)
+    const [wait, setWait] = useState(0)
 
     const navigate = useNavigate()
 
+    useEffect(() => {
+        const controller = new AbortController()
+        authAPI.emailOtpConfig(controller.signal).then(({ data }) => {
+            if (typeof data.registration_required !== 'boolean') throw new Error('Invalid verification configuration')
+            setConfig(data)
+        }).catch(err => {
+            if (!controller.signal.aborted) setError(errorMessage(err, 'Could not load email verification. Please refresh and try again.'))
+        })
+        return () => controller.abort()
+    }, [])
+
+    useEffect(() => {
+        if (!waitUntil) return
+        const timer = setInterval(() => setWait(Math.max(0, Math.ceil((waitUntil - Date.now()) / 1000))), 1000)
+        return () => clearInterval(timer)
+    }, [waitUntil])
+
+    function cooldown(seconds) {
+        setWait(seconds)
+        setWaitUntil(Date.now() + seconds * 1000)
+    }
+
+    async function requestCode() {
+        setError('')
+        setLoading(true)
+        setCode('')
+        try {
+            const { data } = await authAPI.requestSignupOtp({ email })
+            if (!data.challenge_id) throw new Error('Incomplete verification response')
+            setChallenge(data.challenge_id)
+            cooldown(data.resend_after || 60)
+        } catch (err) {
+            setError(errorMessage(err, 'Could not send verification code. Try again.'))
+            if (err.response?.status === 429) cooldown(Number(err.response?.data?.retry_after) || 60)
+        } finally {
+            setLoading(false)
+        }
+    }
+
+    function changeEmail() {
+        setChallenge(null); setCode(''); setWait(0); setWaitUntil(0); setError('')
+    }
+
     const handleSubmit = async (e) => {
         e.preventDefault()
+        if (!config || (config.registration_required && !config.available)) return
+        if (config.registration_required && !challenge) {
+            await requestCode()
+            return
+        }
         setLoading(true)
         setError('')
         try {
-            await authAPI.register({ email, username, password })
+            const payload = { email, username, password }
+            if (config.registration_required) {
+                payload.challenge_id = challenge
+                payload.code = code
+            }
+            await authAPI.register(payload)
+            setPassword(''); setCode('')
             navigate('/login')
         } catch (err) {
             setError(errorMessage(err, 'Registration failed. Try again.'))
@@ -45,6 +105,9 @@ function Register() {
                 <h2 style={styles.title}>Start writing.</h2>
 
                 {error && <div role="alert" style={styles.error}>{error}</div>}
+                {config?.registration_required && !config.available && <div role="alert" style={styles.error}>
+                    Email verification is not configured yet. Please try again later.
+                </div>}
 
                 <form onSubmit={handleSubmit} style={styles.form}>
                     <div style={styles.field}>
@@ -55,6 +118,8 @@ function Register() {
                             onChange={(e) => setEmail(e.target.value)}
                             style={styles.input}
                             placeholder="you@example.com"
+                            disabled={loading || Boolean(challenge)}
+                            maxLength={254}
                             required
                         />
                     </div>
@@ -107,12 +172,14 @@ function Register() {
                         </div>
                     </div>
 
+                    {challenge && <RegistrationVerification email={email} code={code} setCode={setCode}
+                        loading={loading} wait={wait} onResend={requestCode} onChangeEmail={changeEmail} />}
                     <button
                         type="submit"
                         style={loading ? styles.buttonDisabled : styles.button}
-                        disabled={loading}
+                        disabled={loading || !config || (config.registration_required && (!config.available || (!challenge && wait > 0)))}
                     >
-                        {loading ? 'CREATING...' : 'CREATE ACCOUNT →'}
+                        {loading ? 'PLEASE WAIT…' : config?.registration_required && !challenge ? 'SEND VERIFICATION CODE' : 'CREATE ACCOUNT →'}
                     </button>
                 </form>
 

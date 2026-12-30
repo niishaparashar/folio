@@ -1,5 +1,6 @@
 import hmac
 import os
+from django.conf import settings
 from django.db import transaction
 from rest_framework import status
 from rest_framework.decorators import api_view, authentication_classes, permission_classes, throttle_classes
@@ -10,6 +11,7 @@ from .serializers import RegisterSerializer, UserSerializer, LoginSerializer, In
 from .session_views import LoginThrottle, RegisterThrottle
 from .models import User, Follow, Notification
 from .avatar_views import avatar_url_for
+from .email_otp_views import register_verified
 
 
 @api_view(['POST'])
@@ -17,6 +19,8 @@ from .avatar_views import avatar_url_for
 @permission_classes([AllowAny])
 @throttle_classes([RegisterThrottle])
 def register(request):
+    if settings.FOLIO_REQUIRE_EMAIL_VERIFICATION:
+        return register_verified(request)
     serializer = RegisterSerializer(data=request.data)
     if serializer.is_valid():
         user = serializer.save()
@@ -35,23 +39,26 @@ def register(request):
 @permission_classes([AllowAny])
 @throttle_classes([LoginThrottle])
 def login(request):
-    serializer = LoginSerializer(data=request.data)
-    if serializer.is_valid():
-        user = serializer.validated_data['user']
-        refresh = RefreshToken.for_user(user)
-        refresh['username'] = user.username
-        return Response(
-            {
-                'message': 'Login successful',
-                'user': UserSerializer(user).data,
-                'tokens': {
-                    'access': str(refresh.access_token),
-                    'refresh': str(refresh),
-                }
-            },
-            status=status.HTTP_200_OK
-        )
-    return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
+    # Serialize password authentication and token issuance with password resets.
+    # The serializer locks a matching account before checking its password.
+    with transaction.atomic():
+        serializer = LoginSerializer(data=request.data)
+        if serializer.is_valid():
+            user = serializer.validated_data['user']
+            refresh = RefreshToken.for_user(user)
+            refresh['username'] = user.username
+            return Response(
+                {
+                    'message': 'Login successful',
+                    'user': UserSerializer(user).data,
+                    'tokens': {
+                        'access': str(refresh.access_token),
+                        'refresh': str(refresh),
+                    }
+                },
+                status=status.HTTP_200_OK
+            )
+        return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
 
 
 @api_view(['GET', 'PUT'])

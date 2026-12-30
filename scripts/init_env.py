@@ -12,10 +12,14 @@ values = {
     "DB_PASSWORD": secrets.token_urlsafe(48),
     **{name: secrets.token_urlsafe(64) for name in (
         "AUTH_SECRET_KEY", "POST_SECRET_KEY", "COMMENT_SECRET_KEY", "AI_SECRET_KEY",
-        "JWT_SIGNING_KEY", "INTERNAL_SERVICE_KEY",
+        "JWT_SIGNING_KEY", "INTERNAL_SERVICE_KEY", "FOLIO_EMAIL_OTP_SECRET",
     )},
     "FOLIO_PORT": "5173",
     "GROQ_API_KEY": "",
+    "BREVO_API_KEY": "",
+    "BREVO_SENDER_EMAIL": "",
+    "BREVO_SENDER_NAME": "Folio",
+    "FOLIO_REQUIRE_EMAIL_VERIFICATION": "True",
 }
 existing = path.read_text(encoding="utf-8") if path.exists() else ""
 existing_keys = set(re.findall(r"^\s*(?:export\s+)?([A-Z_][A-Z_0-9]*)\s*=", existing, re.M))

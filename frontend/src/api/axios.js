@@ -99,6 +99,10 @@ const imageForm = file => {
 }
 export const authAPI = {
     register: data => publicApi.post(AUTH_URL + '/api/auth/register/', data),
+    emailOtpConfig: signal => publicApi.get(AUTH_URL + '/api/auth/email-otp/config/', { signal }),
+    requestSignupOtp: data => publicApi.post(AUTH_URL + '/api/auth/email-otp/signup/request/', data),
+    requestResetOtp: data => publicApi.post(AUTH_URL + '/api/auth/email-otp/reset/request/', data),
+    completePasswordReset: data => publicApi.post(AUTH_URL + '/api/auth/email-otp/reset/complete/', data),
     login: data => publicApi.post(AUTH_URL + '/api/auth/login/', data),
     profile: () => api.get(AUTH_URL + '/api/auth/profile/'),
     updateProfile: data => api.put(AUTH_URL + '/api/auth/profile/', data),
