@@ -1,18 +1,173 @@
-# Folio
+# Folio · The Observer
 
-A cloud-native blog platform built with Django microservices, React, Docker, Kubernetes, and AWS EKS with AI content generation.
+An editorial blogging platform for people who want to write in their own voice.
+Folio combines a React interface with Django REST services for accounts, posts,
+comments and research. AI suggests research questions and separately retrieves links from Wikipedia and Crossref; it does **not** write the
+article for the author. Writing analysis exposes descriptive linguistic metrics,
+not a purported probability that a human or AI wrote the text.
 
-## Services
-- **auth-service** — Register, login, JWT auth
-- **post-service** — Create, read, delete posts
-- **comment-service** — Add and fetch comments
-- **ai-service** — AI blog draft generation (Groq)
+## Run locally with Docker Compose
 
-## Tech Stack
-- Backend: Python, Django, Django REST Framework
-- Frontend: React (Vite)
-- Database: PostgreSQL
-- Containerization: Docker + Docker Compose
-- Orchestration: Kubernetes (Minikube → AWS EKS)
-- Cloud: AWS (ECR, EKS, RDS, Route53)
-- AI: Groq API (Llama 3.3 70B)
+Requirements: Docker Desktop with Compose v2, Python 3 (only for generating
+local credentials), and an internet connection to pull/build the images.
+
+```sh
+python scripts/init_env.py
+docker compose up -d --build --wait
+```
+
+Open **http://localhost:5173**. Register an account, browse the feed, create a
+draft, publish, edit, and comment. The gateway serves the compiled React app and
+proxies all API calls through one origin. No direct service or database ports are
+published. Change `FOLIO_PORT` in `.env` if port 5173 is occupied.
+
+The generator adds missing settings to your ignored `.env` and never prints or
+overwrites existing credentials. Set `GROQ_API_KEY` in that file only if you want
+model-generated research questions; independent source lookup and the rest of Folio work without a key.
+The model can be configured with `GROQ_MODEL`. No live provider account is
+needed for the tests.
+
+**Upgrading an older local installation:** back up your database first. Keep the
+actual credentials of your existing `postgres_data` volume in `.env`; a new
+`POSTGRES_PASSWORD` does not change an existing PostgreSQL role's password.
+Generate fresh Django, JWT and internal-service secrets (never reuse previously
+published development keys). Existing JWT sessions will need to sign in again.
+The new migrations are additive and preserve published posts. Do not delete
+the volume to resolve a credential problem.
+
+Useful commands:
+
+```sh
+docker compose ps
+docker compose logs --tail 100
+docker compose stop
+docker compose start
+docker compose down
+```
+
+`down` leaves the named database volume intact. Do not add `--volumes` unless
+you intentionally want to delete local data.
+
+## Architecture
+
+```mermaid
+flowchart LR
+    Browser[React browser] --> Gateway[Nginx gateway + static build]
+    Gateway --> Auth[Auth service]
+    Gateway --> Posts[Post service]
+    Gateway --> Comments[Comment service]
+    Gateway --> AI[AI and writing service]
+    Comments -->|Verify published post owner| Posts
+    Comments -->|Authenticated notification event| Auth
+    Auth --> DB[(PostgreSQL)]
+    Posts --> DB
+    Comments --> DB
+    AI --> DB
+    Auth & Posts & Comments & AI --> Cache[(Redis throttle cache)]
+    AI -->|Optional research questions| Groq[Groq API]
+    AI -->|Source metadata lookup| Sources[Wikipedia and Crossref]
+```
+
+The four services own separate Django apps and tables but currently share one
+PostgreSQL instance/database in Compose. This is a deliberate local development
+trade-off: no claim of independent database ownership or deployed Kubernetes.
+Services are started in dependency order; health checks verify database
+connectivity instead of fixed startup sleeps. The gateway blocks the internal
+notification-creation path from browsers.
+
+| Service | Responsibility |
+|---|---|
+| Auth | Register, login, rotating JWT refresh, logout, profile, follow, notifications |
+| Posts | Paginated feed, search, tags, published posts, private drafts, likes |
+| Comments | Comments on verified existing posts; authenticated notification delivery |
+| AI | Bounded writing-style metrics, optional research questions, and real Wikipedia/Crossref source metadata |
+
+## Main API paths
+
+All paths below are relative to the gateway.
+
+- `POST /api/auth/register/`, `POST /api/auth/login/`
+- `POST /api/auth/token/refresh/`, `POST /api/auth/logout/` (refresh token in request)
+- `GET/PUT /api/auth/profile/`, `GET /api/auth/users/{username}/`
+- `POST /api/auth/users/{username}/follow/`
+- `GET /api/posts/?page=1&page_size=20&search=...&tag=...&author=...`
+  returns `count`, `next`, `previous`, `results` with bounded excerpts, tags
+  and likes state; full content is only in the detail endpoint
+- `POST /api/posts/create/`, `GET/PATCH/PUT/DELETE /api/posts/{id}/`
+- `GET/POST /api/posts/drafts/`, `GET/PATCH/DELETE /api/posts/drafts/{id}/`,
+  `POST /api/posts/drafts/{id}/publish/`
+- `POST /api/posts/{id}/like/` accepts optional `{"liked": true}` for an idempotent update
+- `GET /api/comments/{post_id}/`, `POST /api/comments/`
+- `GET /api/auth/notifications/` and `GET /api/posts/notifications/`;
+  `POST .../notifications/read/` marks the caller's notifications as read
+- `POST /api/ai/analyze-writing/` with `{"content":"..."}`
+- `POST /api/ai/research-sources/` with `{"topic":"..."}` (links to retrieved source records)
+- `POST /api/ai/generate-blog/` with `{"topic":"..."}` (legacy route name;
+  now returns unverified research prompts rather than a completed article)
+
+Research source lookup sends only the explicitly entered topic (not the article) to Wikipedia and Crossref. It returns real metadata links, not verified facts; check the original sources before citing. The optional model-generated questions are separate and unverified.
+
+Mutating resources require access tokens. Drafts are owner-only; published
+articles can be read by anyone. Use `Authorization: Bearer <access token>`.
+
+## Security and reliability
+
+- Django secret keys differ per service; one separate, random JWT signing
+  key verifies short-lived access tokens across services. Refresh tokens
+  rotate and are blacklisted at refresh/logout. Issuer/audience checks prevent
+  unrelated JWTs being accepted. Existing access tokens expire after 15 minutes.
+- Explicit allowed hosts/CORS origins, debug off in Compose, generic errors, bounded
+  input, account ownership enforcement and Redis-backed rate limiting.
+- Internal comment notification calls use a separate service credential and
+  authoritative author lookup; duplicate events are idempotent. Notification
+  delivery is best-effort if the auth service is unavailable (logged, not yet a
+  durable outbox).
+- The browser keeps bearer tokens in a single localStorage record, not HttpOnly
+  cookies. A Content Security Policy and safe Markdown rendering reduce script
+  injection exposure; a future public deployment may choose cookie-based auth.
+  Draft recovery copies are account-scoped local browser storage.
+- Feed pagination, bounded excerpt queries, database indexes and aggregate
+  queries avoid per-post database lookups. Draft publication is transactional.
+- PostgreSQL holds durable data; Redis is an ephemeral cache, not a source of truth.
+- The supplied Compose stack is deliberately **bound to loopback HTTP**.
+  Before any public deployment configure appropriate TLS, explicit hosts,
+  `FOLIO_SECURE_TRANSPORT=True`, secure proxy handling and secret management;
+  do not simply expose this development machine to the internet.
+  Django defaults to secure transport outside the local Compose configuration.
+
+## Development and testing
+
+Frontend:
+
+```sh
+cd frontend
+npm ci
+npm run lint
+npm run build
+```
+
+Vite's development server proxies `/api` to service-specific local ports by
+default. For separate local dev servers, configure `DEV_AUTH_TARGET`,
+`DEV_POST_TARGET`, `DEV_COMMENT_TARGET`, `DEV_AI_TARGET` in your frontend
+environment. The built frontend uses same-origin APIs by default; optional
+`VITE_*_URL` settings support explicitly configured separate origins at build time.
+
+Backend tests use disposable databases and mock external AI/network calls.
+CI runs the four suites against PostgreSQL and builds/lints React, then starts
+an isolated Compose stack and exercises the gateway through HTTP and a browser.
+The smoke tests create synthetic accounts and posts and must only run against
+a disposable stack.
+
+For independently running a service's tests, install its requirements in a
+virtual environment, configure test-only secrets and PostgreSQL, and run
+`python manage.py test -v 2` from its service directory.
+For a quick disposable SQLite check, set `DEBUG=True`,
+`FOLIO_TEST_SQLITE=1`, and distinct long test-only `SECRET_KEY` and
+`JWT_SIGNING_KEY`. PostgreSQL CI is the authoritative database test.
+
+## What is intentionally left to implement
+
+Kubernetes manifests, cloud infrastructure and a public deployment are not part
+of this version. The `k8s/` and `infrastructure/` folders remain unchanged
+for the author's own learning. The Docker stack and service health endpoints
+are a starting point, not a claim of an existing AWS or EKS deployment.

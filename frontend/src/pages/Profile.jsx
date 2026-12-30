@@ -1,64 +1,73 @@
 import { useState, useEffect } from 'react'
 import { useParams, useNavigate, Link } from 'react-router-dom'
-import { authAPI, postAPI } from '../api/axios'
+import { authAPI, postAPI, errorMessage } from '../api/axios'
 import { useAuth } from '../context/AuthContext'
 import BackButton from '../components/BackButton'
 
 function Profile() {
     const { username } = useParams()
-    const { user } = useAuth()
-    const navigate = useNavigate()
+    const { sessionId } = useAuth()
+    return <ProfileContent key={JSON.stringify([username, sessionId])} username={username} />
+}
 
+function ProfileContent({ username }) {
+    const { user, updateUser } = useAuth()
+    const navigate = useNavigate()
     const [profile, setProfile] = useState(null)
-    const [posts, setPosts] = useState([])
+    const [feed, setFeed] = useState(null)
+    const [query, setQuery] = useState({ page: 1, search: '', tag: '' })
+    const [searchInput, setSearchInput] = useState('')
+    const [tagInput, setTagInput] = useState('')
+    const [revision, setRevision] = useState(0)
+    const key = JSON.stringify([query, revision])
+    const postsLoading = feed?.key !== key
+    const posts = postsLoading ? [] : feed.data?.results || []
+    const postsError = !postsLoading && feed.error
     const [loading, setLoading] = useState(true)
     const [error, setError] = useState('')
-    const [followData, setFollowData] = useState({ followers_count: 0, following_count: 0, is_following: false })
+    const [followData, setFollowData] = useState(null)
+    const [followError, setFollowError] = useState('')
     const [followLoading, setFollowLoading] = useState(false)
+    const [likeBusy, setLikeBusy] = useState(false)
+    const [actionError, setActionError] = useState('')
     const [editing, setEditing] = useState(false)
     const [editBio, setEditBio] = useState('')
     const [editDisplayName, setEditDisplayName] = useState('')
     const [editLoading, setEditLoading] = useState(false)
     const [editError, setEditError] = useState('')
 
-    useEffect(() => { fetchProfile(); fetchUserPosts(); fetchFollowStatus() }, [username])
+    useEffect(() => {
+        let active = true
+        authAPI.publicProfile(username)
+            .then(({ data }) => { if (active) setProfile(data) })
+            .catch(err => { if (active) setError(errorMessage(err, 'Could not load profile.')) })
+            .finally(() => { if (active) setLoading(false) })
+        authAPI.followStatus(username)
+            .then(({ data }) => { if (active) setFollowData(data) })
+            .catch(err => { if (active) setFollowError(errorMessage(err, 'Could not load follow status.')) })
+        return () => { active = false }
+    }, [username])
 
-    const fetchProfile = async () => {
-        try {
-            const response = await authAPI.publicProfile(username)
-            setProfile(response.data)
-        } catch (err) {
-            setError('User not found.')
-        } finally {
-            setLoading(false)
-        }
-    }
-
-    const fetchUserPosts = async () => {
-        try {
-            const response = await postAPI.getPostsByAuthor(username)
-            setPosts(response.data)
-        } catch (err) { console.error('Failed to load posts') }
-    }
-
-    const fetchFollowStatus = async () => {
-        try {
-            const response = await authAPI.followStatus(username)
-            setFollowData(response.data)
-        } catch (err) { console.error('Failed to load follow status') }
-    }
+    useEffect(() => {
+        const controller = new AbortController()
+        postAPI.getPostsByAuthor(username, { ...query, page_size: 20 }, controller.signal)
+            .then(({ data }) => { if (!controller.signal.aborted) setFeed({ key, data }) })
+            .catch(err => { if (!controller.signal.aborted) setFeed({ key, error: errorMessage(err, 'Could not load posts.') }) })
+        return () => controller.abort()
+    }, [username, key, query])
 
     const handleFollow = async () => {
         if (!user) { navigate('/login'); return }
         setFollowLoading(true)
+        setFollowError('')
         try {
-            const response = await authAPI.toggleFollow(username)
+            const { data } = await authAPI.toggleFollow(username)
             setFollowData(prev => ({
                 ...prev,
-                is_following: response.data.following,
-                followers_count: response.data.followers_count,
+                is_following: data.following,
+                followers_count: data.followers_count,
             }))
-        } catch (err) { console.error('Failed to toggle follow') }
+        } catch (err) { setFollowError(errorMessage(err, 'Failed to update follow status.')) }
         finally { setFollowLoading(false) }
     }
 
@@ -66,16 +75,12 @@ function Profile() {
         setEditLoading(true)
         setEditError('')
         try {
-            const response = await authAPI.updateProfile({ bio: editBio, display_name: editDisplayName })
-            setProfile(prev => ({ ...prev, bio: response.data.bio, display_name: response.data.display_name }))
+            const { data } = await authAPI.updateProfile({ bio: editBio, display_name: editDisplayName })
+            setProfile(prev => ({ ...prev, bio: data.bio, display_name: data.display_name }))
+            updateUser(data)
             setEditing(false)
         } catch (err) {
-            if (err.response?.status === 401) {
-                setEditError('Session expired. Sign in again.')
-            } else {
-                const data = err.response?.data
-                setEditError(data ? Object.values(data).flat().join(' ') : 'Failed to update profile.')
-            }
+            setEditError(errorMessage(err, 'Failed to update profile.'))
         } finally { setEditLoading(false) }
     }
 
@@ -85,16 +90,19 @@ function Profile() {
         setEditing(true)
     }
 
-    const handleLike = async (e, postId) => {
+    const handleLike = async (e, post) => {
         e.preventDefault(); e.stopPropagation()
         if (!user) { navigate('/login'); return }
+        if (likeBusy) return
+        setLikeBusy(true)
+        setActionError('')
         try {
-            const response = await postAPI.toggleLike(postId)
-            setPosts(posts.map(p => p.id === postId
-                ? { ...p, likes_count: response.data.likes_count, is_liked: response.data.liked }
-                : p
-            ))
-        } catch (err) { console.error('Failed to toggle like') }
+            const { data } = await postAPI.toggleLike(post.id, !post.is_liked)
+            setFeed(prev => prev?.key === key ? { ...prev, data: { ...prev.data, results: prev.data.results.map(p => p.id === post.id
+                ? { ...p, likes_count: data.likes_count, is_liked: data.liked } : p
+            ) } } : prev)
+        } catch (err) { setActionError(errorMessage(err, 'Failed to update like.')) }
+        finally { setLikeBusy(false) }
     }
 
     if (loading) return (
@@ -152,32 +160,33 @@ function Profile() {
                             </div>
                         </div>
                     ) : (
-                        <div style={styles.profileRow}>
+                        <div className="folio-profile-row" style={styles.profileRow}>
                             <div style={styles.info}>
                                 <h1 style={styles.name}>{profile.display_name || profile.username}</h1>
                                 <p style={styles.handle}>@{profile.username}</p>
                                 <p style={styles.bio}>{profile.bio || 'No bio yet.'}</p>
                                 <div style={styles.stats}>
-                                    <span style={styles.stat}><strong>{posts.length}</strong> posts</span>
+                                    <span style={styles.stat}><strong>{postsLoading || postsError ? "—" : feed.data.count}</strong> matching posts</span>
                                     <span style={styles.statDot}>·</span>
-                                    <span style={styles.stat}><strong>{followData.followers_count}</strong> followers</span>
+                                    <span style={styles.stat}><strong>{followData?.followers_count ?? "—"}</strong> followers</span>
                                     <span style={styles.statDot}>·</span>
-                                    <span style={styles.stat}><strong>{followData.following_count}</strong> following</span>
+                                    <span style={styles.stat}><strong>{followData?.following_count ?? "—"}</strong> following</span>
                                 </div>
+                                {followError && <p className="folio-status-error" role="alert">{followError}</p>}
                                 <p style={styles.joined}>Member since {joinDate}</p>
                                 <div style={styles.actions}>
                                     {isOwnProfile ? (
                                         <>
                                             <button onClick={startEditing} style={styles.editBtn}>Edit profile</button>
-                                            <Link to="/posts/create" style={styles.writeBtn}>Write a post →</Link>
+                                            <Link to="/posts/create" style={styles.writeBtn}>Write a post →</Link><Link to="/posts/drafts" style={styles.writeBtn}>My drafts</Link>
                                         </>
                                     ) : user ? (
                                         <button
                                             onClick={handleFollow}
-                                            disabled={followLoading}
-                                            style={followData.is_following ? styles.unfollowBtn : styles.followBtn}
+                                            disabled={followLoading || !followData}
+                                            style={followData?.is_following ? styles.unfollowBtn : styles.followBtn}
                                         >
-                                            {followLoading ? '...' : followData.is_following ? 'Following' : 'Follow'}
+                                            {followLoading ? '...' : followData?.is_following ? 'Following' : 'Follow'}
                                         </button>
                                     ) : (
                                         <Link to="/login" style={styles.followBtn}>Follow</Link>
@@ -199,7 +208,16 @@ function Profile() {
                     <p style={styles.feedKicker}>
                         {isOwnProfile ? 'YOUR DISPATCHES' : `DISPATCHES BY @${username.toUpperCase()}`}
                     </p>
-                    {posts.length === 0 ? (
+                    <form className="folio-filters" onSubmit={e => { e.preventDefault(); setQuery({ page: 1, search: searchInput.trim(), tag: tagInput.trim() }) }}>
+                        <label>Search dispatches<input value={searchInput} onChange={e => setSearchInput(e.target.value)} /></label>
+                        <label>Tag<input value={tagInput} onChange={e => setTagInput(e.target.value)} /></label>
+                        <button type="submit">Search</button>
+                        <button type="button" onClick={() => { setSearchInput(''); setTagInput(''); setQuery({ page: 1, search: '', tag: '' }) }}>Clear</button>
+                    </form>
+                    {actionError && <p className="folio-status-error" role="alert">{actionError}</p>}
+                    {postsLoading ? <p style={styles.loadingText}>Loading posts…</p> : postsError ? (
+                        <div role="alert"><p className="folio-status-error">{postsError}</p><button onClick={() => setRevision(prev => prev + 1)}>Retry</button></div>
+                    ) : posts.length === 0 ? (
                         <div style={styles.empty}>
                             <p style={styles.emptyText}>No posts yet.</p>
                             {isOwnProfile && (
@@ -211,7 +229,6 @@ function Profile() {
                             <article
                                 key={post.id}
                                 style={styles.card}
-                                onClick={() => navigate(`/posts/${post.id}`)}
                             >
                                 <div style={styles.cardMeta}>
                                     <span style={styles.date}>
@@ -222,9 +239,9 @@ function Profile() {
                                 </div>
                                 <h3 style={styles.cardTitle}>{post.title}</h3>
                                 <p style={styles.excerpt}>
-                                    {post.content.replace(/[#*`]/g, '').substring(0, 160)}
-                                    {post.content.length > 160 ? '...' : ''}
+                                    {post.excerpt}
                                 </p>
+                                {!!post.tags?.length && <div className="folio-tags">{post.tags.map(tag => <button key={tag} onClick={() => { setTagInput(tag); setQuery(prev => ({ ...prev, tag, page: 1 })) }}>{tag}</button>)}</div>}
                                 <div style={styles.cardFooter}>
                                     <Link
                                         to={`/posts/${post.id}`}
@@ -234,7 +251,7 @@ function Profile() {
                                         Read more →
                                     </Link>
                                     <button
-                                        onClick={(e) => handleLike(e, post.id)}
+                                        onClick={(e) => handleLike(e, post)} disabled={likeBusy} aria-pressed={post.is_liked}
                                         style={{ ...styles.likeBtn, ...(post.is_liked ? styles.likeBtnActive : {}) }}
                                     >
                                         {post.is_liked ? '♥' : '♡'} {post.likes_count || 0}
@@ -243,6 +260,11 @@ function Profile() {
                             </article>
                         ))
                     )}
+                    {!postsLoading && !postsError && feed.data.count > 0 && <nav className="folio-pagination" aria-label="Author post pagination">
+                        <button disabled={!feed.data.previous} onClick={() => setQuery(prev => ({ ...prev, page: prev.page - 1 }))}>Previous</button>
+                        <span>Page {query.page} of {Math.ceil(feed.data.count / 20)}</span>
+                        <button disabled={!feed.data.next} onClick={() => setQuery(prev => ({ ...prev, page: prev.page + 1 }))}>Next</button>
+                    </nav>}
                 </main>
             </div>
         </div>

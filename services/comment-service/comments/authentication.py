@@ -10,21 +10,13 @@ class SimpleUser:
 
 
 class NoDBJWTAuthentication(JWTAuthentication):
-    def authenticate(self, request):
-        header = self.get_header(request)
-        if header is None:
-            return None
-        raw_token = self.get_raw_token(header)
-        try:
-            validated_token = self.get_validated_token(raw_token)
-        except Exception as e:
-            raise
-        return self.get_user(validated_token), validated_token
-
+    """Verify a signed access JWT locally without an auth database lookup."""
     def get_user(self, validated_token):
         try:
-            user_id = validated_token['user_id']
-            username = validated_token.get('username', '')
-            return SimpleUser(user_id, username)
-        except KeyError:
-            raise InvalidToken('No user_id in token')
+            user_id = int(validated_token['user_id'])
+            username = validated_token['username']
+            if user_id <= 0 or user_id > 2**31 - 1 or not isinstance(username, str) or not username or len(username) > 50:
+                raise ValueError('Invalid user claims')
+        except (KeyError, TypeError, ValueError) as exc:
+            raise InvalidToken('Invalid user claims') from exc
+        return SimpleUser(user_id, username)

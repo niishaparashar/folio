@@ -1,21 +1,127 @@
-import { useState, useRef } from 'react'
-import { useNavigate } from 'react-router-dom'
-import { postAPI, aiAPI } from '../api/axios'
-import BackButton from '../components/BackButton'
+import { useState, useRef, useEffect, useCallback } from 'react'
+import { useNavigate, useParams, Link } from 'react-router-dom'
+import { postAPI, aiAPI, errorMessage } from '../api/axios'
+import { useAuth } from '../context/AuthContext'
+import { getSession } from '../api/session'
+import { draftKey, readDraftBackup, writeEditorBackup, stampDraft, removeDraftBackup, clearDraftCopies } from '../api/draftStorage'
 import ReactMarkdown from 'react-markdown'
 
 function CreatePost() {
-    const [title, setTitle] = useState('')
-    const [content, setContent] = useState('')
+    const { id, draftId } = useParams()
+    const { user, sessionId } = useAuth()
+    return <Editor key={JSON.stringify([id, draftId, sessionId])} userId={user.id} sessionId={sessionId} postId={id} routeDraftId={draftId} />
+}
+
+const payload = data => ({
+    title: data.title.trim(), content: data.content,
+    tags: [...new Set(data.tags.split(',').map(tag => tag.trim()).filter(Boolean))],
+})
+const trustedSourceUrl = value => {
+    try {
+        const url = new URL(value)
+        return url.protocol === 'https:' && !url.username && !url.password ? url.href : null
+    } catch { return null }
+}
+const fromRemote = data => ({ title: data.title || '', content: data.content || '', tags: (data.tags || []).join(', ') })
+
+function Editor({ userId, sessionId, postId, routeDraftId }) {
+    const editing = Boolean(postId)
+    const backupKey = draftKey(userId, editing ? 'post:' + postId : routeDraftId ? 'draft:' + routeDraftId : 'new')
+    const [initialBackup] = useState(() => readDraftBackup(backupKey))
+    const [document, setDocument] = useState(() => initialBackup || { title: '', content: '', tags: '' })
+    const { title, content, tags } = document
+    const latest = useRef(document)
+    const draftId = useRef(routeDraftId || initialBackup?.draftId || null)
+    const queue = useRef(Promise.resolve())
+    const dirty = useRef(Boolean(initialBackup?.pending))
+    const publishing = useRef(false)
+    const mounted = useRef(true)
+    const [ready, setReady] = useState(!postId && !routeDraftId && !initialBackup?.draftId)
+    const [loadError, setLoadError] = useState('')
+    const [saveStatus, setSaveStatus] = useState(initialBackup?.pending ? 'Recovered local copy' : '')
     const [topic, setTopic] = useState('')
     const [aiContent, setAiContent] = useState('')
     const [aiTitle, setAiTitle] = useState('')
+    const [aiDisclaimer, setAiDisclaimer] = useState('')
     const [showAiPanel, setShowAiPanel] = useState(false)
+    const [sources, setSources] = useState(null)
+    const [sourcesLoading, setSourcesLoading] = useState(false)
+    const [sourcesError, setSourcesError] = useState('')
     const [loading, setLoading] = useState(false)
     const [aiLoading, setAiLoading] = useState(false)
     const [error, setError] = useState('')
     const textareaRef = useRef(null)
     const navigate = useNavigate()
+
+    useEffect(() => {
+        mounted.current = true
+        return () => { mounted.current = false }
+    }, [])
+
+    useEffect(() => {
+        if (!postId && !draftId.current) return
+        const controller = new AbortController()
+        const request = postId ? postAPI.getPost(postId, controller.signal) : postAPI.getDraft(draftId.current, controller.signal)
+        request.then(({ data }) => {
+            if (controller.signal.aborted) return
+            if (postId && data.author_id !== userId) {
+                setLoadError('You can only edit your own post.')
+                return
+            }
+            const initial = initialBackup?.pending ? initialBackup : fromRemote(data)
+            latest.current = initial
+            setDocument(initial)
+            setReady(true)
+        }).catch(err => {
+            if (!controller.signal.aborted) {
+                setLoadError(errorMessage(err, 'Unable to load this dispatch. Your local recovery copy has not been deleted.'))
+            }
+        })
+        return () => controller.abort()
+    }, [postId, userId, initialBackup])
+
+    function change(field, value) {
+        const next = stampDraft({ ...latest.current, [field]: value })
+        latest.current = next
+        dirty.current = true
+        setDocument(next)
+        const stored = writeEditorBackup(userId, backupKey, { ...next, draftId: draftId.current, pending: true })
+        setSaveStatus(stored ? 'Local copy saved' : 'Local storage unavailable — keep this editor open')
+    }
+    const setContent = value => change('content', value)
+
+    const saveDraft = useCallback(() => {
+        const task = queue.current.catch(() => {}).then(async () => {
+            if (publishing.current || !dirty.current || getSession()?.id !== sessionId) return
+            const snapshot = latest.current
+            if (!draftId.current && !snapshot.title.trim() && !snapshot.content.trim() && !snapshot.tags.trim()) return
+            if (mounted.current) setSaveStatus('Saving draft…')
+            try {
+                const { data } = draftId.current
+                    ? await postAPI.updateDraft(draftId.current, payload(snapshot))
+                    : await postAPI.createDraft(payload(snapshot))
+                draftId.current = data.id
+                const stillDirty = latest.current !== snapshot
+                dirty.current = stillDirty
+                const newest = { ...latest.current, draftId: data.id, pending: stillDirty }
+                // Don't overwrite a different draft opened in another tab.
+                const stored = readDraftBackup(backupKey)
+                if (getSession()?.id === sessionId && (!stored || !stored.draftId || String(stored.draftId) === String(data.id))) writeEditorBackup(userId, backupKey, newest)
+                if (mounted.current) setSaveStatus(stillDirty ? 'New changes pending…' : 'Draft saved to Folio')
+            } catch (err) {
+                if (mounted.current) setSaveStatus(errorMessage(err, 'Draft not synced. Local copy retained; retry.'))
+                throw err
+            }
+        })
+        queue.current = task
+        return task
+    }, [backupKey, userId, sessionId])
+
+    useEffect(() => {
+        if (!ready || editing || !dirty.current) return
+        const timer = setTimeout(() => saveDraft().catch(() => {}), 700)
+        return () => clearTimeout(timer)
+    }, [document, ready, editing, saveDraft])
 
     const insertFormat = (before, after = '') => {
         const textarea = textareaRef.current
@@ -35,14 +141,14 @@ function CreatePost() {
     }
 
     const toolbarButtons = [
-        { label: 'B', title: 'Bold', action: () => insertFormat('**', '**'), style: { fontWeight: 'bold' } },
-        { label: 'I', title: 'Italic', action: () => insertFormat('*', '*'), style: { fontStyle: 'italic' } },
-        { label: 'H1', title: 'Heading 1', action: () => insertFormat('# '), style: {} },
-        { label: 'H2', title: 'Heading 2', action: () => insertFormat('## '), style: {} },
-        { label: '• List', title: 'Bullet List', action: () => insertFormat('- '), style: {} },
-        { label: '1. List', title: 'Numbered List', action: () => insertFormat('1. '), style: {} },
-        { label: '— Line', title: 'Divider', action: () => insertFormat('\n---\n'), style: {} },
-        { label: '`Code`', title: 'Inline Code', action: () => insertFormat('`', '`'), style: { fontFamily: 'monospace' } },
+        { label: 'B', title: 'Bold', before: '**', after: '**', style: { fontWeight: 'bold' } },
+        { label: 'I', title: 'Italic', before: '*', after: '*', style: { fontStyle: 'italic' } },
+        { label: 'H1', title: 'Heading 1', before: '# ', style: {} },
+        { label: 'H2', title: 'Heading 2', before: '## ', style: {} },
+        { label: '• List', title: 'Bullet List', before: '- ', style: {} },
+        { label: '1. List', title: 'Numbered List', before: '1. ', style: {} },
+        { label: '— Line', title: 'Divider', before: '\n---\n', style: {} },
+        { label: '`Code`', title: 'Inline Code', before: '`', after: '`', style: { fontFamily: 'monospace' } },
     ]
 
     const handleGenerate = async () => {
@@ -56,7 +162,7 @@ function CreatePost() {
                 setAiContent(response.data.content)
                 setAiTitle(trimmed)
                 setShowAiPanel(true)
-                if (!title) setTitle(trimmed)
+                setAiDisclaimer(response.data.disclaimer || 'Model-generated notes are unverified. Check independent sources.')
             } else {
                 setError('AI returned no content. Try a different topic.')
             }
@@ -70,48 +176,78 @@ function CreatePost() {
         }
     }
 
-    const handleSubmit = async (e) => {
+    const findSources = async () => {
+        const trimmed = topic.trim()
+        if (!trimmed) { setSourcesError('Enter a topic to find sources.'); return }
+        setSourcesLoading(true)
+        setSourcesError('')
+        setSources(null)
+        try {
+            const { data } = await aiAPI.researchSources(trimmed)
+            setSources(data)
+        } catch (err) {
+            setSourcesError(errorMessage(err, 'Source search failed. Try again or search independently.'))
+        } finally { setSourcesLoading(false) }
+    }
+
+    const handleSubmit = async e => {
         e.preventDefault()
-        if (!title.trim() || !content.trim()) { setError('Title and content are required'); return }
+        if (publishing.current) return
+        const data = payload(latest.current)
+        if (!data.title || !data.content.trim()) { setError('Title and content are required'); return }
+        publishing.current = true
         setLoading(true)
         setError('')
         try {
-            const response = await postAPI.createPost({ title, content })
+            // Serialize publishing behind any in-flight autosave so an old write cannot
+            // recreate or overwrite a draft after publication.
+            await queue.current.catch(() => {})
+            if (getSession()?.id !== sessionId) throw new Error('Session ended. Your draft was retained.')
+            const response = editing ? await postAPI.updatePost(postId, data)
+                : draftId.current ? await postAPI.publishDraft(draftId.current, data) : await postAPI.createPost(data)
+            dirty.current = false
+            removeDraftBackup(backupKey)
+            if (draftId.current) clearDraftCopies(userId, draftId.current)
             navigate(`/posts/${response.data.id}`)
         } catch (err) {
-            const status = err.response?.status
-            if (status === 401) setError('Log in before publishing.')
-            else if (!err.response) setError('Post service not reachable.')
-            else setError('Failed to create post. Try again.')
+            setError(errorMessage(err, editing ? 'Failed to update this post.' : 'Failed to publish. Your draft has been retained.'))
         } finally {
+            publishing.current = false
             setLoading(false)
         }
     }
+
+    if (!ready) return <div style={styles.page}>
+        <Link className="folio-link-button" to="/posts/drafts">← Back to drafts</Link>
+        <p className={loadError ? 'folio-status-error' : ''} style={{ color: '#ddd' }} role={loadError ? 'alert' : 'status'}>{loadError || 'Loading dispatch…'}</p>
+    </div>
 
     return (
         <div style={styles.page}>
             <div aria-hidden style={styles.grain} />
 
-            <div style={styles.topBar}>
+            <div className="folio-editor-top" style={styles.topBar}>
                 <div style={styles.masthead}>
                     <span style={styles.mastheadTitle}>Folio</span>
-                    <span style={styles.mastheadSub}> · new dispatch</span>
+                    <span style={styles.mastheadSub}> · {editing ? "edit dispatch" : "draft dispatch"}</span>
                 </div>
                 <div style={styles.topBarRight}>
-                    <button type="button" onClick={() => navigate('/posts')} style={styles.cancelButton}>
-                        DISCARD
+                    {!editing && <button type="button" onClick={() => saveDraft().catch(() => {})} disabled={loading} style={styles.cancelButton}>SAVE DRAFT</button>}
+                    <button type="button" disabled={loading} onClick={() => navigate(editing ? `/posts/${postId}` : '/posts/drafts')} style={styles.cancelButton}>
+                        CLOSE
                     </button>
                     <button onClick={handleSubmit} style={loading ? styles.buttonDisabled : styles.button} disabled={loading}>
-                        {loading ? 'PUBLISHING...' : 'PUBLISH →'}
+                        {loading ? 'SAVING...' : editing ? 'SAVE CHANGES →' : 'PUBLISH →'}
                     </button>
                 </div>
             </div>
 
             <div style={styles.divider} />
 
-            {error && <div style={styles.error}>{error}</div>}
+            {error && <div style={styles.error} role="alert">{error}</div>}
+            <p style={{ color: '#bbb', margin: '10px auto', maxWidth: 1400 }} role="status">{saveStatus}</p>
 
-            <div style={styles.workspace}>
+            <div className="folio-editor-workspace" style={styles.workspace}>
                 {/* Left — writing panel */}
                 <div style={styles.writePanel}>
                     <p style={styles.panelLabel}>YOUR DISPATCH</p>
@@ -119,18 +255,20 @@ function CreatePost() {
                     <input
                         type="text"
                         value={title}
-                        onChange={(e) => setTitle(e.target.value)}
+                        onChange={e => change("title", e.target.value)} maxLength={255} disabled={loading} aria-label="Headline"
                         placeholder="Headline"
                         style={styles.titleInput}
                     />
 
+                    <label className="folio-field">Tags (comma separated)<input value={tags} onChange={e => change('tags', e.target.value)} disabled={loading} placeholder="python, essays" /></label>
                     <div style={styles.toolbar}>
                         {toolbarButtons.map((btn) => (
                             <button
                                 key={btn.label}
                                 type="button"
                                 title={btn.title}
-                                onClick={btn.action}
+                                onClick={() => insertFormat(btn.before, btn.after)}
+                                disabled={loading}
                                 style={{ ...styles.toolbarBtn, ...btn.style }}
                             >
                                 {btn.label}
@@ -142,7 +280,9 @@ function CreatePost() {
                         ref={textareaRef}
                         value={content}
                         onChange={(e) => setContent(e.target.value)}
-                        placeholder="Write your dispatch here. Use the AI Research panel to gather facts, then write in your own words..."
+                        disabled={loading}
+                        aria-label="Article content" maxLength={100000}
+                        placeholder="Write your dispatch here. Use unverified AI research notes as a starting point, then verify sources and write in your own words…"
                         style={styles.textarea}
                         required
                     />
@@ -155,7 +295,7 @@ function CreatePost() {
                 <div style={styles.aiPanel}>
                     <p style={styles.panelLabel}>AI RESEARCH DESK</p>
                     <p style={styles.aiDesc}>
-                        Research any topic. Read the facts, then write in your own voice.
+                        Explore a topic with model-generated questions or source lookup. Find sources sends your research topic, not your article, to Wikipedia and Crossref. Verify original sources before citing.
                     </p>
 
                     <div style={styles.aiRow}>
@@ -164,6 +304,8 @@ function CreatePost() {
                             value={topic}
                             onChange={(e) => setTopic(e.target.value)}
                             onKeyDown={(e) => e.key === 'Enter' && handleGenerate()}
+                            maxLength={200}
+                            aria-label="Research topic"
                             placeholder="e.g. History of the printing press"
                             style={styles.aiInput}
                         />
@@ -176,6 +318,23 @@ function CreatePost() {
                         </button>
                     </div>
 
+                    <button onClick={findSources} disabled={sourcesLoading} style={styles.aiButton}>
+                        {sourcesLoading ? 'FINDING SOURCES…' : 'FIND INDEPENDENT SOURCES'}
+                    </button>
+                    {sourcesError && <p className="folio-status-error" role="alert">{sourcesError}</p>}
+                    {sources && <section className="folio-research-sources">
+                        <h3>Source results · {sources.topic}</h3>
+                        <p>{sources.disclaimer}</p>
+                        {sources.warnings?.map(warning => <p key={warning} role="status">{warning}</p>)}
+                        {sources.sources?.length ? <ul>{sources.sources.map(source => {
+                            const href = trustedSourceUrl(source.url)
+                            return <li key={source.url}>
+                                {href ? <a href={href} target="_blank" rel="noopener noreferrer">{source.title}</a> : <span>{source.title}</span>}
+                                <small>{[source.provider, source.kind].filter(Boolean).join(' · ')}</small>
+                                {source.description && <p>{source.description}</p>}
+                            </li>
+                        })}</ul> : <p>No matching sources found. Try different search terms.</p>}
+                    </section>}
                     {aiLoading && (
                         <div style={styles.aiLoading}>
                             <p style={styles.aiLoadingText}>Researching {topic}...</p>
@@ -185,15 +344,15 @@ function CreatePost() {
                     {showAiPanel && !aiLoading && (
                         <div style={styles.aiResult}>
                             <div style={styles.aiResultHeader}>
-                                <span style={styles.aiResultTitle}>RESEARCH · {aiTitle.toUpperCase()}</span>
+                                <span style={styles.aiResultTitle}>UNVERIFIED NOTES · {aiTitle.toUpperCase()}</span>
                                 <button onClick={() => setShowAiPanel(false)} style={styles.closeBtn}>✕</button>
                             </div>
                             <div style={styles.aiResultBody}>
-                                <ReactMarkdown>{aiContent}</ReactMarkdown>
+                                <ReactMarkdown skipHtml>{aiContent}</ReactMarkdown>
                             </div>
                             <div style={styles.aiResultFooter}>
                                 <p style={styles.aiWarning}>
-                                    ⚠ Verify these facts. Write in your own words.
+                                    {aiDisclaimer}
                                 </p>
                             </div>
                         </div>
@@ -202,7 +361,7 @@ function CreatePost() {
                     {!showAiPanel && !aiLoading && (
                         <div style={styles.aiEmpty}>
                             <p style={styles.aiEmptyText}>
-                                Research a topic to get started.<br />The facts appear here — your voice stays yours.
+                                Research a topic to get started.<br />Unverified notes and fact-checking prompts appear here.
                             </p>
                         </div>
                     )}

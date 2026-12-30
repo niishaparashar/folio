@@ -1,4 +1,5 @@
-import React, { useRef, useState } from "react";
+import { useState } from "react";
+import { useReducedMotion } from "framer-motion";
 import { useNavigate } from "react-router-dom";
 import IntroAnimation from "@/components/folio/IntroAnimation";
 import Nav from "@/components/folio/Nav";
@@ -17,6 +18,7 @@ import WritingAnalyzer from "@/components/folio/WritingAnalyzer";
 export default function LandingPage() {
   const [runKey, setRunKey] = useState(0);
   const navigate = useNavigate();
+  const reduceMotion = useReducedMotion();
 
   const openSignUp = () => navigate("/register");
   const openSignIn = () => navigate("/login");
@@ -29,10 +31,10 @@ export default function LandingPage() {
       <div aria-hidden style={{ pointerEvents: "none", position: "fixed", inset: 0, opacity: 0.045, mixBlendMode: "overlay", zIndex: 1, backgroundImage: "url(\"data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='220' height='220'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='2' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 0 0 0 0.7 0'/></filter><rect width='100%25' height='100%25' filter='url(%23n)'/></svg>\")" }} />
 
       {/* Scroll-driven intro */}
-      <IntroAnimation
+      {!reduceMotion && <IntroAnimation
+        key={runKey}
         onDone={() => window.scrollTo({ top: window.innerHeight * 3, behavior: "smooth" })}
-        runKey={runKey}
-      />
+      />}
 
       {/* Main content */}
       <div style={{ position: "relative", zIndex: 2 }}>
@@ -41,7 +43,7 @@ export default function LandingPage() {
             onSignIn={openSignIn}
             onSignUp={openSignUp}
             onReplay={() => {
-              window.scrollTo({ top: 0, behavior: "smooth" });
+              window.scrollTo({ top: 0, behavior: reduceMotion ? "auto" : "smooth" });
               setRunKey((k) => k + 1);
             }}
           />

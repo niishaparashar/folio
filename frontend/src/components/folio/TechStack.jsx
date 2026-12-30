@@ -1,25 +1,19 @@
-import React, { useEffect, useState } from "react";
 import { motion } from "framer-motion";
 
 const STACK = [
   "React + Vite", "Django REST", "PostgreSQL",
-  "Docker Compose", "Groq AI", "JWT Auth", "Kubernetes",
+  "Docker Compose", "Groq AI", "JWT Auth",
 ];
 
 const SERVICES = [
-  { name: "auth", port: "8001", status: "READY" },
-  { name: "posts", port: "8002", status: "READY" },
-  { name: "comments", port: "8003", status: "READY" },
-  { name: "ai", port: "8004", status: "READY" },
-  { name: "postgres", port: "5432", status: "READY" },
+  { name: "auth", port: "8001", status: "SERVICE" },
+  { name: "posts", port: "8002", status: "SERVICE" },
+  { name: "comments", port: "8003", status: "SERVICE" },
+  { name: "ai", port: "8004", status: "SERVICE" },
+  { name: "postgres", port: "5432", status: "SERVICE" },
 ];
 
 export const TechStack = () => {
-  const [tick, setTick] = useState(0);
-  useEffect(() => {
-    const i = setInterval(() => setTick((t) => t + 1), 1100);
-    return () => clearInterval(i);
-  }, []);
 
   return (
     <section data-testid="tech-stack-section" style={{ position: "relative", padding: "140px 8vw" }}>
@@ -53,7 +47,7 @@ export const TechStack = () => {
             className="font-body"
             style={{ fontSize: 16, lineHeight: 1.65, color: "rgba(255,255,255,0.6)", maxWidth: "40ch", marginBottom: 48 }}
           >
-            Five small services, one quiet rule — the human writes the sentence. Everything else is plumbing.
+            Four application services, one quiet rule — the human writes the sentence. Everything else is plumbing.
           </motion.p>
           <div style={{ display: "flex", flexWrap: "wrap", gap: 12 }}>
             {STACK.map((s, i) => (
@@ -87,7 +81,7 @@ export const TechStack = () => {
                 <span style={{ width: 9, height: 9, borderRadius: 999, background: "rgba(255,255,255,0.32)", display: "inline-block" }} />
                 <span style={{ width: 9, height: 9, borderRadius: 999, background: "rgba(255,255,255,0.55)", display: "inline-block" }} />
               </div>
-              <span style={{ fontSize: 10, letterSpacing: "0.25em", color: "rgba(255,255,255,0.38)" }}>folio · docker compose · up</span>
+              <span style={{ fontSize: 10, letterSpacing: "0.25em", color: "rgba(255,255,255,0.38)" }}>folio · local architecture example</span>
               <span style={{ fontSize: 10, letterSpacing: "0.2em", color: "rgba(255,255,255,0.28)" }}>~/folio</span>
             </div>
 
@@ -96,8 +90,8 @@ export const TechStack = () => {
             </div>
             <div style={{ height: 12 }} />
 
-            {SERVICES.map((srv, i) => {
-              const visible = tick >= i;
+            {SERVICES.map(srv => {
+              const visible = true;
               return (
                 <div key={srv.name} style={{ display: "flex", alignItems: "center", justifyContent: "space-between", opacity: visible ? 1 : 0.15, transition: "opacity 0.5s ease" }}>
                   <span style={{ color: "rgba(255,255,255,0.55)" }}>
@@ -117,11 +111,10 @@ export const TechStack = () => {
               <span style={{ color: "rgba(255,255,255,0.85)" }}>$</span> folio --status
             </div>
             <div style={{ color: "rgba(255,255,255,0.55)" }}>
-              all services healthy. queue: 0. authors online:{" "}
-              <span style={{ color: "rgba(255,255,255,0.95)" }}>{1247 + (tick % 9)}</span>.
+              illustrative architecture · not live health or usage data
             </div>
             <div style={{ color: "rgba(255,255,255,0.55)" }}>
-              ai mode: <span style={{ color: "rgba(255,255,255,0.95)" }}>research-only</span> (no generation, no autocomplete).
+              ai mode: <span style={{ color: "rgba(255,255,255,0.95)" }}>research-only</span> (unverified notes, no autocomplete).
             </div>
             <div style={{ marginTop: 6 }}>
               <span style={{ color: "rgba(255,255,255,0.85)" }}>$</span>{" "}

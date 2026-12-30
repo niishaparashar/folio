@@ -32,7 +32,7 @@ class User(AbstractBaseUser, PermissionsMixin):
     objects =UserManager()
 
     USERNAME_FIELD = 'email'
-    REQUIRED_FIELD = ['username']
+    REQUIRED_FIELDS = ['username']
     def __str__(self):
         return self.email
     
@@ -46,6 +46,7 @@ class Follow(models.Model):
 
     class Meta:
         unique_together = ['follower_id', 'following_id']
+        indexes = [models.Index(fields=['following_id'], name='follow_following_idx')]
 
     def __str__(self):
         return f'{self.follower_username} follows {self.following_username}'
@@ -56,12 +57,15 @@ class Notification(models.Model):
     actor_id = models.IntegerField()
     actor_username = models.CharField(max_length=50)
     notification_type = models.CharField(max_length=20)
+    post_id = models.PositiveBigIntegerField(null=True, blank=True)
+    source_comment_id = models.PositiveBigIntegerField(null=True, blank=True, unique=True)
     message = models.CharField(max_length=255)
     is_read = models.BooleanField(default=False)
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
         ordering = ['-created_at']
+        indexes = [models.Index(fields=['recipient_id', '-created_at'], name='auth_notice_recipient_idx'), models.Index(fields=['recipient_id', 'is_read'], name='auth_notice_read_idx')]
 
     def __str__(self):
         return self.message

@@ -4,84 +4,91 @@ import ReactMarkdown from 'react-markdown'
 
 import { useAuth } from '../context/AuthContext'
 import BackButton from '../components/BackButton'
-import { postAPI, commentAPI, aiAPI } from '../api/axios'
+import { postAPI, commentAPI, aiAPI, errorMessage } from '../api/axios'
 
 function PostDetail() {
     const { id } = useParams()
+    const { sessionId } = useAuth()
+    return <PostDetailContent key={JSON.stringify([id, sessionId])} id={id} />
+}
+
+function PostDetailContent({ id }) {
     const navigate = useNavigate()
     const { user } = useAuth()
     const [analysis, setAnalysis] = useState(null)
-const [analyzing, setAnalyzing] = useState(false)
-
+    const [analyzing, setAnalyzing] = useState(false)
+    const [analysisError, setAnalysisError] = useState('')
     const [post, setPost] = useState(null)
     const [comments, setComments] = useState([])
     const [newComment, setNewComment] = useState('')
     const [loading, setLoading] = useState(true)
+    const [commentsLoading, setCommentsLoading] = useState(true)
     const [commentLoading, setCommentLoading] = useState(false)
+    const [commentError, setCommentError] = useState('')
+    const [commentsError, setCommentsError] = useState('')
     const [error, setError] = useState('')
+    const [actionError, setActionError] = useState('')
+    const [likeBusy, setLikeBusy] = useState(false)
+    const [deleting, setDeleting] = useState(false)
     const [deleteConfirm, setDeleteConfirm] = useState(false)
 
-    useEffect(() => { fetchPost(); fetchComments() }, [id])
+    useEffect(() => {
+        const controller = new AbortController()
+        postAPI.getPost(id, controller.signal)
+            .then(({ data }) => { if (!controller.signal.aborted) setPost(data) })
+            .catch(err => { if (!controller.signal.aborted) setError(errorMessage(err, 'Could not load this post.')) })
+            .finally(() => { if (!controller.signal.aborted) setLoading(false) })
+        commentAPI.getComments(id, controller.signal)
+            .then(({ data }) => { if (!controller.signal.aborted) setComments(data) })
+            .catch(err => { if (!controller.signal.aborted) setCommentsError(errorMessage(err, 'Could not load responses.')) })
+            .finally(() => { if (!controller.signal.aborted) setCommentsLoading(false) })
+        return () => controller.abort()
+    }, [id])
 
-    const fetchPost = async () => {
-        try {
-            const response = await postAPI.getPost(id)
-            setPost(response.data)
-        } catch (err) {
-            setError('Post not found.')
-        } finally {
-            setLoading(false)
-        }
-    }
-
-    const fetchComments = async () => {
-        try {
-            const response = await commentAPI.getComments(id)
-            setComments(response.data)
-        } catch (err) {
-            console.error('Failed to load comments')
-        }
-    }
-
-    const handleAddComment = async (e) => {
+    const handleAddComment = async e => {
         e.preventDefault()
-        if (!newComment.trim()) return
+        if (!newComment.trim() || commentLoading) return
         setCommentLoading(true)
+        setCommentError('')
         try {
-            const response = await commentAPI.addComment({
-                post_id: parseInt(id),
-                post_author_id: post.author_id,
-                content: newComment
-            })
-            setComments([response.data, ...comments])
+            const { data } = await commentAPI.addComment({ post_id: Number(id), content: newComment.trim() })
+            setComments(prev => [data, ...prev])
             setNewComment('')
         } catch (err) {
-            alert('Failed to add comment. Make sure you are logged in.')
-        } finally {
-            setCommentLoading(false)
-        }
+            setCommentError(errorMessage(err, 'Failed to add response.'))
+        } finally { setCommentLoading(false) }
     }
+
     const handleAnalyze = async () => {
-    setAnalyzing(true)
-    try {
-        const response = await aiAPI.analyzeWriting(post.content)
-        setAnalysis(response.data)
-    } catch (err) {
-        console.error('Analysis failed')
-    } finally {
-        setAnalyzing(false)
+        setAnalyzing(true)
+        setAnalysisError('')
+        try {
+            const { data } = await aiAPI.analyzeWriting(post.content)
+            setAnalysis(data)
+        } catch (err) {
+            setAnalysisError(errorMessage(err, 'Writing analysis failed.'))
+        } finally { setAnalyzing(false) }
     }
-}
+
+    const handleLike = async () => {
+        if (!user) { navigate('/login'); return }
+        setLikeBusy(true)
+        setActionError('')
+        try {
+            const { data } = await postAPI.toggleLike(id, !post.is_liked)
+            setPost(prev => ({ ...prev, likes_count: data.likes_count, is_liked: data.liked }))
+        } catch (err) { setActionError(errorMessage(err, 'Failed to update like.')) }
+        finally { setLikeBusy(false) }
+    }
 
     const confirmDelete = async () => {
+        setDeleting(true)
+        setActionError('')
         try {
             await postAPI.deletePost(id)
             navigate('/posts')
-        } catch (err) {
-            alert('Failed to delete post.')
-        } finally {
-            setDeleteConfirm(false)
-        }
+        } catch (err) { setActionError(errorMessage(err, 'Failed to delete post.')) }
+        finally { setDeleteConfirm(false); setDeleting(false) }
     }
 
     if (loading) return (
@@ -118,129 +125,53 @@ const [analyzing, setAnalyzing] = useState(false)
                                     month: 'long', day: 'numeric', year: 'numeric'
                                 })}
                             </span>
-                            {user && user.id === post.author_id && (
-                                <button onClick={() => setDeleteConfirm(true)} style={styles.deleteButton}>
-                                    Delete
-                                </button>
-                            )}
+                            <button className="folio-link-button" onClick={handleLike} disabled={likeBusy} aria-pressed={post.is_liked}>
+                                {post.is_liked ? '♥' : '♡'} {post.likes_count || 0}
+                            </button>
+                            {user && user.id === post.author_id && <>
+                                <Link className="folio-link-button" to={`/posts/${post.id}/edit`}>Edit</Link>
+                                <button onClick={() => setDeleteConfirm(true)} style={styles.deleteButton}>Delete</button>
+                            </>}
                         </div>
                     </div>
-                    <div style={styles.content}>
-                        <ReactMarkdown>{post.content}</ReactMarkdown>
+                    {!!post.tags?.length && <div className="folio-tags">{post.tags.map(tag => <span key={tag}>{tag}</span>)}</div>}
+                    {actionError && <p className="folio-status-error" role="alert">{actionError}</p>}
+                    <div style={styles.content} className="folio-markdown">
+                        <ReactMarkdown skipHtml>{post.content}</ReactMarkdown>
                     </div>
                 </div>
-                {/* Writing Analysis */}
-<div style={analysisStyles.section}>
-    {!analysis ? (
-        <button
-            onClick={handleAnalyze}
-            disabled={analyzing}
-            style={analysisStyles.analyzeBtn}
-        >
-            {analyzing ? 'Analyzing...' : '🔬 Analyze writing'}
-        </button>
-    ) : (
-        <div style={analysisStyles.panel}>
-            <div style={analysisStyles.panelHeader}>
-                <h4 style={analysisStyles.panelTitle}>Writing Analysis</h4>
-                <button
-                    onClick={() => setAnalysis(null)}
-                    style={analysisStyles.closeBtn}
-                >
-                    ✕
-                </button>
-            </div>
-
-            {/* Main Score */}
-            <div style={analysisStyles.scoreRow}>
-                <div style={analysisStyles.scoreBlock}>
-                    <span style={analysisStyles.scoreNum}>
-                        {analysis.human_percent}%
-                    </span>
-                    <span style={analysisStyles.scoreLabel}>Human</span>
-                </div>
-                <div style={analysisStyles.scoreDivider} />
-                <div style={analysisStyles.scoreBlock}>
-                    <span style={{
-                        ...analysisStyles.scoreNum,
-                        color: '#888'
-                    }}>
-                        {analysis.ai_percent}%
-                    </span>
-                    <span style={analysisStyles.scoreLabel}>AI Pattern</span>
-                </div>
-                <div style={analysisStyles.verdict}>
-                    <span style={{
-                        ...analysisStyles.verdictBadge,
-                        backgroundColor:
-                            analysis.verdict_color === 'green' ? '#dcfce7' :
-                            analysis.verdict_color === 'yellow' ? '#fef3c7' :
-                            analysis.verdict_color === 'orange' ? '#ffedd5' : '#fee2e2',
-                        color:
-                            analysis.verdict_color === 'green' ? '#166534' :
-                            analysis.verdict_color === 'yellow' ? '#92400e' :
-                            analysis.verdict_color === 'orange' ? '#9a3412' : '#991b1b',
-                    }}>
-                        {analysis.verdict}
-                    </span>
-                </div>
-            </div>
-
-            {/* Progress Bar */}
-            <div style={analysisStyles.barTrack}>
-                <div style={{
-                    ...analysisStyles.barFill,
-                    width: `${analysis.human_percent}%`,
-                }} />
-            </div>
-
-            {/* Metrics */}
-            <div style={analysisStyles.metrics}>
-                {Object.values(analysis.metrics).map(metric => (
-                    <div key={metric.label} style={analysisStyles.metric}>
-                        <div style={analysisStyles.metricHeader}>
-                            <span style={analysisStyles.metricLabel}>
-                                {metric.label}
-                            </span>
-                            <span style={analysisStyles.metricScore}>
-                                {Math.round(metric.score * 100)}%
-                            </span>
+                {/* Writing style metrics — descriptive, never an authorship score. */}
+                <div style={analysisStyles.section}>
+                    {analysisError && <p className="folio-status-error" role="alert">{analysisError}</p>}
+                    {!analysis ? <button onClick={handleAnalyze} disabled={analyzing} style={analysisStyles.analyzeBtn}>
+                        {analyzing ? 'Analyzing…' : 'Analyze writing style'}
+                    </button> : <div style={analysisStyles.panel}>
+                        <div style={analysisStyles.panelHeader}>
+                            <h4 style={analysisStyles.panelTitle}>Writing style analysis</h4>
+                            <button onClick={() => setAnalysis(null)} style={analysisStyles.closeBtn} aria-label="Close analysis">✕</button>
                         </div>
-                        <div style={analysisStyles.metricTrack}>
-                            <div style={{
-                                ...analysisStyles.metricFill,
-                                width: `${metric.score * 100}%`,
-                                backgroundColor: metric.score > 0.6 ? '#4ade80' :
-                                                metric.score > 0.4 ? '#facc15' : '#f87171',
-                            }} />
+                        <div style={analysisStyles.stats}>
+                            <span style={analysisStyles.stat}>{analysis.word_count} words</span>
+                            <span style={analysisStyles.stat}>{analysis.sentence_count} sentences</span>
                         </div>
-                        <span style={analysisStyles.metricDesc}>
-                            {metric.description}
-                        </span>
-                    </div>
-                ))}
-            </div>
-
-            {/* Stats */}
-            <div style={analysisStyles.stats}>
-                <span style={analysisStyles.stat}>
-                    {analysis.word_count} words
-                </span>
-                <span style={analysisStyles.stat}>
-                    {analysis.sentence_count} sentences
-                </span>
-            </div>
-
-            <p style={analysisStyles.disclaimer}>
-                Statistical analysis only. Not a definitive AI detector.
-            </p>
-        </div>
-    )}
-</div>
+                        <div style={analysisStyles.metrics}>
+                            {Object.values(analysis.metrics || {}).map(metric => <div key={metric.label} style={analysisStyles.metric}>
+                                <div style={analysisStyles.metricHeader}>
+                                    <span style={analysisStyles.metricLabel}>{metric.label}</span>
+                                    <span style={analysisStyles.metricScore}>{metric.value == null ? 'Insufficient sample' : [metric.value, metric.unit].filter(Boolean).join(' ')}</span>
+                                </div>
+                                <span style={analysisStyles.metricDesc}>{metric.description}</span>
+                            </div>)}
+                        </div>
+                        {!!analysis.suggestions?.length && <ul>{analysis.suggestions.map(suggestion => <li key={suggestion}>{suggestion}</li>)}</ul>}
+                        <p style={analysisStyles.disclaimer}>{analysis.disclaimer}</p>
+                    </div>}
+                </div>
 
                 {/* Comments */}
                 <div style={styles.commentsSection}>
-                    <p style={styles.commentsKicker}>RESPONSES · {comments.length}</p>
+                    <p style={styles.commentsKicker}>RESPONSES{!commentsLoading && !commentsError ? ` · ${comments.length}` : ''}</p>
+                    {commentError && <p className="folio-status-error" role="alert">{commentError}</p>}
 
                     {user ? (
                         <form onSubmit={handleAddComment} style={styles.commentForm}>
@@ -267,7 +198,7 @@ const [analyzing, setAnalyzing] = useState(false)
                     )}
 
                     <div style={styles.commentsList}>
-                        {comments.length === 0 ? (
+                        {commentsLoading ? <p>Loading responses…</p> : commentsError ? <p className="folio-status-error" role="alert">{commentsError}</p> : comments.length === 0 ? (
                             <p style={styles.noComments}>No responses yet. Be the first.</p>
                         ) : (
                             comments.map(comment => (
@@ -295,7 +226,7 @@ const [analyzing, setAnalyzing] = useState(false)
                         <p style={styles.modalText}>This action cannot be undone.</p>
                         <div style={styles.modalActions}>
                             <button onClick={() => setDeleteConfirm(false)} style={styles.cancelBtn}>Cancel</button>
-                            <button onClick={confirmDelete} style={styles.confirmBtn}>Delete</button>
+                            <button onClick={confirmDelete} disabled={deleting} style={styles.confirmBtn}>Delete</button>
                         </div>
                     </div>
                 </div>

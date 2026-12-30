@@ -1,20 +1,53 @@
 from django.db import models
 
 
+class Tag(models.Model):
+    name = models.CharField(max_length=32, unique=True)
+
+    class Meta:
+        ordering = ['name']
+
+    def __str__(self):
+        return self.name
+
+
 class Post(models.Model):
     author_id = models.IntegerField()
     author_username = models.CharField(max_length=50)
     title = models.CharField(max_length=255)
     content = models.TextField()
+    tags = models.ManyToManyField(Tag, related_name='posts', blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
     class Meta:
-        ordering = ['-created_at']
+        ordering = ['-created_at', '-id']
+        indexes = [
+            models.Index(fields=['-created_at', '-id'], name='post_feed_order_idx'),
+            models.Index(fields=['author_username', '-created_at', '-id'], name='post_author_feed_idx'),
+        ]
 
     def __str__(self):
         return self.title
-    
+
+
+class Draft(models.Model):
+    author_id = models.IntegerField()
+    title = models.CharField(max_length=255, blank=True, default='')
+    content = models.TextField(blank=True, default='')
+    tags = models.JSONField(default=list, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ['-updated_at', '-id']
+        indexes = [
+            models.Index(fields=['author_id', '-updated_at'], name='draft_owner_updated_idx'),
+        ]
+
+    def __str__(self):
+        return self.title or 'Untitled draft'
+
 
 class Like(models.Model):
     post = models.ForeignKey(Post, on_delete=models.CASCADE, related_name='likes')
@@ -39,7 +72,11 @@ class Notification(models.Model):
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
-        ordering = ['-created_at']
+        ordering = ['-created_at', '-id']
+        indexes = [
+            models.Index(fields=['recipient_id', '-created_at', '-id'], name='post_notice_feed_idx'),
+            models.Index(fields=['recipient_id', 'is_read'], name='post_notice_unread_idx'),
+        ]
 
     def __str__(self):
         return self.message
