@@ -2,7 +2,7 @@
 
 An editorial blogging platform for people who want to write in their own voice.
 Folio combines a React interface with Django REST services for accounts, posts,
-comments and research. AI suggests research questions and separately retrieves links from Wikipedia and Crossref; it does **not** write the
+comments and research. AI retrieves Wikipedia introductions and available scholarly abstracts from Crossref, then synthesizes a cited factual brief; it does **not** write the
 article for the author. Writing analysis exposes the original six-criterion weighted human-like/AI-like style score alongside descriptive linguistic metrics. These are not probabilities of authorship or proof of how much text was written by AI.
 
 ## Run locally with Docker Compose
@@ -22,7 +22,7 @@ published. Change `FOLIO_PORT` in `.env` if port 5173 is occupied.
 
 The generator adds missing settings to your ignored `.env` and never prints or
 overwrites existing credentials. Set `GROQ_API_KEY` in that file only if you want
-model-generated research questions; independent source lookup and the rest of Folio work without a key.
+source-grounded research briefs; independent source lookup and the rest of Folio work without a key.
 The default model is `openai/gpt-oss-20b`; override it using `GROQ_MODEL` if your account supports a different model. The previous Llama 3.3 default was retired for non-enterprise accounts ([Groq deprecation notice](https://console.groq.com/docs/deprecations)). No live provider account is
 needed for the tests.
 
@@ -63,7 +63,7 @@ flowchart LR
     Comments --> DB
     AI --> DB
     Auth & Posts & Comments & AI --> Cache[(Redis throttle cache)]
-    AI -->|Optional research questions| Groq[Groq API]
+    AI -->|Optional research brief synthesis| Groq[Groq API]
     AI -->|Source metadata lookup| Sources[Wikipedia and Crossref]
 ```
 
@@ -79,7 +79,7 @@ notification-creation path from browsers.
 | Auth | Register, login, rotating JWT refresh, logout, profile, follow, notifications |
 | Posts | Paginated feed, search, tags, published posts, private drafts, likes |
 | Comments | Comments on verified existing posts; authenticated notification delivery |
-| AI | Six-criterion writing-style heuristic and descriptive metrics, optional research questions, and real Wikipedia/Crossref source metadata |
+| AI | Six-criterion writing-style heuristic and descriptive metrics, source-linked research briefs and independent Wikipedia/Crossref source metadata |
 
 ## Main API paths
 
@@ -102,9 +102,9 @@ All paths below are relative to the gateway.
 - `POST /api/ai/analyze-writing/` with `{"content":"..."}`
 - `POST /api/ai/research-sources/` with `{"topic":"..."}` (links to retrieved source records)
 - `POST /api/ai/generate-blog/` with `{"topic":"..."}` (legacy route name;
-  now returns unverified research prompts rather than a completed article)
+  now returns a factual research brief with source-linked sections rather than a completed article)
 
-Research source lookup sends only the explicitly entered topic (not the article) to Wikipedia and Crossref. It returns real metadata links, not verified facts; check the original sources before citing. The optional model-generated questions are separate and unverified.
+Research source lookup sends only the explicitly entered topic (not the article) to Wikipedia and Crossref. It returns real metadata links, not verified facts; check the original sources before citing. AI Research also fetches introductory Wikipedia extracts and available Crossref abstracts, sends only the topic and bounded source evidence to Groq, and renders citations from the retrieved source records. Metadata-only records are further reading, not evidence. AI synthesis is not an independent fact-check; if evidence or a usable brief is unavailable, the UI states that rather than inventing facts.
 
 Mutating resources require access tokens. Drafts are owner-only; published
 articles can be read by anyone. Use `Authorization: Bearer <access token>`.

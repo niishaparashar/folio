@@ -15,10 +15,20 @@ SAMPLE = (
     "I walked to town. It is worth noting that trees offer shade in the summer. "
     "We stopped briefly to listen to the birds before continuing towards the library."
 )
+EVIDENCE = [
+    {"id": 1, "title": "Urban tree", "url": "https://en.wikipedia.org/?curid=587",
+     "provider": "Wikipedia", "kind": "Encyclopedia introduction", "description": "Background.",
+     "evidence": "Trees in urban environments can provide shade and reduce temperatures. Benefits vary by species and placement."},
+    {"id": 2, "title": "City trees study", "url": "https://doi.org/10.1234/city",
+     "provider": "Crossref", "kind": "Scholarly metadata", "description": "Journal article, 2024.",
+     "evidence": ""},
+]
 RESEARCH = {
-    "background_questions": ["What background should an introductory reader understand?"],
-    "angles_to_explore": ["How might two contrasting approaches compare?"],
-    "fact_check_questions": ["What evidence should the author check before publishing?"],
+    "overview": [{"text": "Urban trees provide shade and can reduce temperatures in built-up areas.", "source_ids": [1]}],
+    "background": [{"text": "Urban vegetation has different effects depending on where trees are planted.", "source_ids": [1]}],
+    "concepts": [{"text": "Shade can reduce direct solar exposure for people and surfaces.", "source_ids": [1]}],
+    "implications": [{"text": "The evidence suggests planning tree placement carefully may improve benefits.", "source_ids": [1]}],
+    "limitations": [{"text": "The available description does not quantify cooling for a specific city.", "source_ids": [1]}],
 }
 
 
@@ -66,6 +76,9 @@ class AiEndpointTests(SimpleTestCase):
     def setUp(self):
         cache.clear()
         self.client = APIClient()
+        patcher = patch("ai_app.views.collect_evidence", return_value=(EVIDENCE, []))
+        self.collect = patcher.start()
+        self.addCleanup(patcher.stop)
 
     def authenticate(self):
         self.client.force_authenticate(user=SimpleNamespace(id=42, username="author", is_authenticated=True))
@@ -94,23 +107,30 @@ class AiEndpointTests(SimpleTestCase):
 
     @patch("ai_app.views.Groq")
     @patch.dict(os.environ, {"GROQ_API_KEY": "disposable-test", "GROQ_MODEL": ""})
-    def test_research_returns_unverified_questions(self, groq):
+    def test_research_returns_source_linked_explanatory_brief(self, groq):
         self.authenticate()
         create = groq.return_value.chat.completions.create
         create.return_value = SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(content=json.dumps(RESEARCH)))])
         response = self.client.post("/api/ai/generate-blog/", {"topic": "Urban trees"}, format="json")
         self.assertEqual(response.status_code, 200)
         payload = response.json()
-        self.assertEqual(payload["verification"], "unverified")
-        self.assertIn("No web retrieval", payload["disclaimer"])
-        self.assertIn("### Background questions", payload["content"])
-        self.assertIn("What evidence should", payload["content"])
+        self.assertEqual(payload["verification"], "source_linked_not_fact_checked")
+        self.assertIn("not a fact-check", payload["disclaimer"])
+        self.assertIn("### Background and key facts", payload["content"])
+        self.assertEqual(len(payload["sections"]), 5)
+        self.assertEqual(payload["sections"][0]["paragraphs"][0]["source_ids"], [1])
+        self.assertEqual(payload["sources"][0]["url"], EVIDENCE[0]["url"])
+        self.assertFalse(payload["sources"][1]["evidence_available"])
+        self.assertNotIn("evidence", payload["sources"][0])
+        user_message = json.loads(create.call_args.kwargs["messages"][1]["content"])
+        self.assertEqual([record["id"] for record in user_message["evidence"]], [1])
+        self.assertIn("Trees in urban environments", user_message["evidence"][0]["excerpt"])
         self.assertEqual(create.call_args.kwargs["response_format"]["type"], "json_schema")
         self.assertTrue(create.call_args.kwargs["response_format"]["json_schema"]["strict"])
         self.assertEqual(payload["generation"], "model")
         self.assertEqual(create.call_args.kwargs["model"], "openai/gpt-oss-20b")
         self.assertEqual(create.call_args.kwargs["reasoning_effort"], "low")
-        self.assertIn("Never write a blog draft", create.call_args.kwargs["messages"][0]["content"])
+        self.assertIn("Do not return a list of research questions", create.call_args.kwargs["messages"][0]["content"])
         self.assertEqual(groq.call_args.kwargs["timeout"], 20.0)
 
     @patch("ai_app.views.Groq")
@@ -148,12 +168,13 @@ class AiEndpointTests(SimpleTestCase):
     def test_research_refuses_model_citations_and_hides_provider_error(self, groq):
         self.authenticate()
         create = groq.return_value.chat.completions.create
-        fake = dict(RESEARCH, background_questions=["What can https://invented.example prove?"])
+        fake = dict(RESEARCH, background=[{"text": "Invented link https://invented.example points to a non-existent study.", "source_ids": [1]}, {"text": "This paragraph asserts a fact without actual evidence.", "source_ids": [999]}])
         create.return_value = SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(content=json.dumps(fake)))])
         response = self.client.post("/api/ai/generate-blog/", {"topic": "Urban trees"}, format="json")
         self.assertEqual(response.status_code, 200)
-        self.assertEqual(response.json()["generation"], "mixed")
-        self.assertIn("local research checklist", response.json()["disclaimer"])
+        self.assertEqual(response.json()["generation"], "model")
+        self.assertEqual(len(response.json()["sections"]), 4)
+        self.assertTrue(response.json()["warnings"])
         self.assertNotIn("invented", response.content.decode())
         create.side_effect = RuntimeError("PROVIDER_SECRET")
         response = self.client.post("/api/ai/generate-blog/", {"topic": "Urban trees"}, format="json")
@@ -162,37 +183,41 @@ class AiEndpointTests(SimpleTestCase):
 
     @patch("ai_app.views.Groq")
     @patch.dict(os.environ, {"GROQ_API_KEY": "disposable-test", "GROQ_MODEL": ""})
-    def test_research_normalizes_format_variations_without_discarding_good_questions(self, groq):
+    def test_research_retains_valid_prose_and_filters_invented_or_metadata_only_citations(self, groq):
         self.authenticate()
         create = groq.return_value.chat.completions.create
         raw = json.dumps({
-            "background_questions": ["1. **What changed in cryptography (2024)?**", "What background matters."],
-            "angles_to_explore": ["How do alternatives compare\n in practice?", "What can https://invented.example prove?"],
-            "fact_check_questions": ["Which sources establish the timeline"],
+            "overview": [{"text": "Urban trees can provide shade (as explained in the source).",
+                          "source_ids": [1, 1, 999]}],
+            "background": [{"text": "This statement relies only on a title, not a retrieved abstract.",
+                            "source_ids": [2]}],
+            "concepts": [{"text": "Shade helps reduce direct sunlight.\nPlanting location matters.",
+                         "source_ids": [1]}],
             "unexpected": "ignored",
         })
         create.return_value = SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(content=raw))])
-        result = self.client.post("/api/ai/generate-blog/", {"topic": "quantum encryption shift"}, format="json")
+        result = self.client.post("/api/ai/generate-blog/", {"topic": "Urban trees"}, format="json")
         self.assertEqual(result.status_code, 200)
         self.assertEqual(result.json()["generation"], "model")
-        self.assertIn("What changed in cryptography (2024)?", result.json()["content"])
-        self.assertIn("What background matters?", result.json()["content"])
-        self.assertIn("How do alternatives compare in practice?", result.json()["content"])
-        self.assertNotIn("invented.example", result.json()["content"])
+        self.assertEqual(len(result.json()["sections"]), 2)
+        self.assertEqual(result.json()["sections"][0]["paragraphs"][0]["source_ids"], [1])
+        self.assertIn("Shade helps reduce direct sunlight.", result.json()["content"])
+        self.assertNotIn("relies only on a title", result.json()["content"])
         self.assertEqual(create.call_count, 1)
 
     @patch("ai_app.views.Groq")
     @patch.dict(os.environ, {"GROQ_API_KEY": "disposable-test"})
-    def test_research_malformed_model_completion_returns_disclosed_checklist(self, groq):
+    def test_research_malformed_completion_returns_sources_without_fake_brief(self, groq):
         self.authenticate()
         create = groq.return_value.chat.completions.create
-        for raw in (None, "{truncated", "not json", json.dumps({"background_questions": []})):
+        for raw in (None, "{truncated", "not json", json.dumps({"background": []})):
             create.return_value = SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(content=raw))])
             response = self.client.post("/api/ai/generate-blog/", {"topic": "Urban trees"}, format="json")
             self.assertEqual(response.status_code, 200)
-            self.assertEqual(response.json()["generation"], "template")
-            self.assertIn("not AI-generated research", response.json()["disclaimer"])
-            self.assertIn("### Background questions", response.json()["content"])
+            self.assertEqual(response.json()["generation"], "sources_only")
+            self.assertEqual(response.json()["sections"], [])
+            self.assertTrue(response.json()["sources"])
+            self.assertIn("no usable cited brief", response.json()["content"])
         self.assertEqual(create.call_count, 4)
 
     @patch("ai_app.views.Groq")
@@ -204,6 +229,19 @@ class AiEndpointTests(SimpleTestCase):
         response = self.client.post("/api/ai/generate-blog/", {"topic": "Urban trees"}, format="json")
         self.assertEqual(response.status_code, 200)
         self.assertEqual(create.call_args.kwargs["response_format"], {"type": "json_object"})
+
+    @patch("ai_app.views.Groq")
+    @patch.dict(os.environ, {"GROQ_API_KEY": "disposable-test"})
+    def test_research_no_excerpt_does_not_make_model_call(self, groq):
+        self.authenticate()
+        self.collect.return_value = ([EVIDENCE[1]], ["Wikipedia unavailable."])
+        response = self.client.post("/api/ai/generate-blog/", {"topic": "Urban trees"}, format="json")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()["generation"], "sources_only")
+        self.assertEqual(response.json()["sections"], [])
+        self.assertFalse(response.json()["sources"][0]["evidence_available"])
+        self.assertIn("No factual brief", response.json()["disclaimer"])
+        groq.assert_not_called()
 
     @patch("ai_app.views.Groq")
     @patch.dict(os.environ, {"GROQ_API_KEY": "disposable-test"})
@@ -326,3 +364,49 @@ class ResearchSourceTests(SimpleTestCase):
             self.assertEqual(self.client.post(self.route, {"topic": "Urban trees"}, format="json").status_code, 200)
         self.assertEqual(self.client.post(self.route, {"topic": "Urban trees"}, format="json").status_code, 429)
         self.assertEqual(request_get.call_count, 10)
+
+class ResearchEvidenceTests(SimpleTestCase):
+    @patch("ai_app.research_brief.get_json")
+    def test_provider_extracts_and_abstracts_only(self, get_json):
+        from .research_brief import collect_evidence, model_evidence, public_sources
+        from .research_sources import WIKIPEDIA_API, CROSSREF_API
+        def response(url, params):
+            if url == WIKIPEDIA_API:
+                self.assertEqual(params["prop"], "extracts")
+                return {"query": {"pages": [
+                    {"pageid": 587, "title": "Urban trees", "index": 1,
+                     "extract": "An urban tree can provide shade and reduce local temperatures depending on site conditions."},
+                    {"pageid": "javascript:bad", "title": "bad", "extract": "not evidence"},
+                ]}}
+            self.assertEqual(url, CROSSREF_API)
+            self.assertIn("abstract", params["select"])
+            return {"message": {"items": [
+                {"DOI": "10.1234/tree", "title": ["Trees and heat"],
+                 "abstract": "<jats:p>Vegetation can mitigate urban heat in some locations, but effects vary by climate.</jats:p>"},
+                {"DOI": "10.1234/titleonly", "title": ["Title only"]},
+            ]}}
+        get_json.side_effect = response
+        sources, warnings = collect_evidence("Urban trees")
+        self.assertEqual(warnings, [])
+        self.assertEqual(len(sources), 3)
+        evidence = model_evidence(sources)
+        self.assertEqual([record["id"] for record in evidence], [1, 2])
+        self.assertNotIn("<jats:p>", evidence[1]["excerpt"])
+        links = public_sources(sources)
+        self.assertFalse(links[2]["evidence_available"])
+        self.assertNotIn("evidence", links[1])
+        self.assertEqual(links[0]["url"], "https://en.wikipedia.org/?curid=587")
+
+    @patch("ai_app.research_brief.get_json")
+    def test_one_provider_outage_preserves_evidence(self, get_json):
+        from .research_brief import collect_evidence, model_evidence
+        from .research_sources import WIKIPEDIA_API, SourceProviderError
+        def response(url, params):
+            if url == WIKIPEDIA_API:
+                raise SourceProviderError("private provider details")
+            return {"message": {"items": [{"DOI": "10.1234/tree", "title": ["Trees"],
+                "abstract": "Recent studies investigate the environmental effects of trees in urban locations."}]}}
+        get_json.side_effect = response
+        sources, warnings = collect_evidence("Urban trees")
+        self.assertEqual(len(model_evidence(sources)), 1)
+        self.assertEqual(warnings, ["Wikipedia evidence retrieval was temporarily unavailable."])
