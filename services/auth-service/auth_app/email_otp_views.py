@@ -307,7 +307,11 @@ def complete_password_reset(request):
         # Lock the user before revoking refresh tokens. Refresh rotation and
         # password sign-in also lock the user before minting/authenticating.
         now = timezone.now()
-        outstanding = OutstandingToken.objects.filter(user=user, expires_at__gt=now).values_list("pk", flat=True)
+        # Same row-lock ordering as refresh/logout, then blacklist. Logout may
+        # concurrently revoke a token; locking first avoids constraint races.
+        outstanding = list(OutstandingToken.objects.select_for_update().filter(
+            user=user, expires_at__gt=now
+        ).order_by("pk").values_list("pk", flat=True))
         BlacklistedToken.objects.bulk_create(
             [BlacklistedToken(token_id=pk) for pk in outstanding], ignore_conflicts=True
         )
