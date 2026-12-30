@@ -8,10 +8,23 @@ function Navbar() {
     return <NavbarContent key={sessionId || 'anonymous'} user={user} />
 }
 
+function NavbarAvatar({ user }) {
+    const [failed, setFailed] = useState(false)
+    return (
+        <span style={styles.avatar} aria-hidden="true" data-testid="navbar-avatar">
+            {user.avatar_url && !failed
+                ? <img data-testid="navbar-avatar-image" src={user.avatar_url} alt=""
+                    onError={() => setFailed(true)} style={styles.avatarImage} />
+                : <span data-testid="navbar-avatar-initial">{user.username.charAt(0).toUpperCase()}</span>}
+        </span>
+    )
+}
+
 function NavbarContent({ user }) {
     const { logout } = useAuth()
     const navigate = useNavigate()
     const notificationRef = useRef(null)
+    const headerRef = useRef(null)
     const [showLogoutConfirm, setShowLogoutConfirm] = useState(false)
     const [showNotifications, setShowNotifications] = useState(false)
     const [notifications, setNotifications] = useState([])
@@ -35,6 +48,23 @@ function NavbarContent({ user }) {
             .catch(err => { if (active && request === sequence.current) setNotificationError(errorMessage(err, 'Could not load notifications.')) })
         return () => { active = false }
     }, [user])
+
+    useEffect(() => {
+        const header = headerRef.current
+        if (!header) return
+        // The profile photo can create a second navigation row on small screens.
+        // Keep the article's sticky Back control below the actual navbar height.
+        const measure = () => document.documentElement.style.setProperty('--folio-navbar-height', `${Math.ceil(header.getBoundingClientRect().height)}px`)
+        measure()
+        const observer = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(measure) : null
+        observer?.observe(header)
+        window.addEventListener('resize', measure)
+        return () => {
+            observer?.disconnect()
+            window.removeEventListener('resize', measure)
+            document.documentElement.style.removeProperty('--folio-navbar-height')
+        }
+    }, [])
 
     useEffect(() => {
         const handleClickOutside = e => {
@@ -77,7 +107,7 @@ function NavbarContent({ user }) {
 
     return (
         <>
-            <header className="folio-app-navbar" style={styles.header}>
+            <header ref={headerRef} className="folio-app-navbar" style={styles.header}>
                 <div className="folio-navbar-inner" style={styles.inner}>
                     <div style={styles.left}>
                         <Link to="/posts" style={styles.brand}>
@@ -141,7 +171,8 @@ function NavbarContent({ user }) {
                                 </div>
                                 <div style={styles.divider} />
                                 <Link to={`/profile/${user.username}`} style={styles.username}>
-                                    @{user.username}
+                                    <NavbarAvatar key={user.avatar_url || user.username} user={user} />
+                                    <span style={styles.usernameLabel}>@{user.username}</span>
                                 </Link>
                                 <button onClick={() => setShowLogoutConfirm(true)} style={styles.logoutBtn}>
                                     Sign out
@@ -217,14 +248,43 @@ const styles = {
         backgroundColor: 'rgba(255,255,255,0.1)',
     },
     username: {
+        display: 'inline-flex',
+        alignItems: 'center',
+        gap: 7,
+        minWidth: 0,
         fontSize: '13px',
         color: '#c4bfb6',
         fontWeight: '500',
         textDecoration: 'none',
-        maxWidth: 'clamp(80px, 18vw, 180px)',
+    },
+    usernameLabel: {
+        maxWidth: 'clamp(65px, 18vw, 180px)',
         overflow: 'hidden',
         textOverflow: 'ellipsis',
         whiteSpace: 'nowrap',
+        minWidth: 0,
+    },
+    avatar: {
+        width: 30,
+        height: 30,
+        flex: '0 0 30px',
+        display: 'inline-flex',
+        alignItems: 'center',
+        justifyContent: 'center',
+        overflow: 'hidden',
+        borderRadius: '50%',
+        border: '1px solid #645f56',
+        backgroundColor: '#1b1918',
+        color: '#e7e0d5',
+        fontFamily: 'Lora, serif',
+        fontSize: 14,
+        lineHeight: 1,
+    },
+    avatarImage: {
+        display: 'block',
+        width: '100%',
+        height: '100%',
+        objectFit: 'cover',
     },
     notificationWrap: {
         position: 'relative',
