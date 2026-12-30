@@ -1,7 +1,8 @@
-from django.urls import path
+from django.urls import include, path
 from . import views, session_views, avatar_views
 
 urlpatterns = [
+    path('oauth/', include('auth_app.oauth_urls')),
     path('register/', views.register, name='register'),
     path('login/', views.login, name='login'),
     path('token/refresh/', session_views.LockedTokenRefreshView.as_view(), name='token_refresh'),

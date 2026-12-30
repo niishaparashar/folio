@@ -80,3 +80,31 @@ class Avatar(models.Model):
     )
     image = models.BinaryField(editable=False)
     updated_at = models.DateTimeField(auto_now=True)
+
+
+class OAuthIdentity(models.Model):
+    """Stable provider subjects, never email addresses, identify linked accounts."""
+    user = models.ForeignKey(User, on_delete=models.CASCADE, related_name='oauth_identities')
+    provider = models.CharField(max_length=12)
+    subject = models.CharField(max_length=255)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=['provider', 'subject'], name='oauth_unique_subject'),
+            models.UniqueConstraint(fields=['user', 'provider'], name='oauth_one_per_provider'),
+        ]
+
+
+class OAuthAttempt(models.Model):
+    """A short-lived, single-browser authorization attempt and one-use handoff."""
+    browser_digest = models.CharField(max_length=64, primary_key=True)
+    state_digest = models.CharField(max_length=64, unique=True)
+    provider = models.CharField(max_length=12)
+    stage = models.CharField(max_length=12, default='started')
+    verifier = models.CharField(max_length=128)
+    nonce = models.CharField(max_length=128)
+    link_user = models.ForeignKey(User, on_delete=models.CASCADE, null=True, blank=True)
+    subject = models.CharField(max_length=255, blank=True, default='')
+    email = models.EmailField(blank=True, default='')
+    expires_at = models.DateTimeField(db_index=True)
