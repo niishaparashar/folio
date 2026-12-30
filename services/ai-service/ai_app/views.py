@@ -46,37 +46,123 @@ RESEARCH_SECTIONS = (
     ("fact_check_questions", "Checks before publishing"),
 )
 FORBIDDEN_REFERENCE = re.compile(
-    r"https?://|www\.|doi\s*:|10\.\d{4,9}/|\[[^\]]*\]|<[^>]*>|\([^)]*\b(?:19|20)\d{2}[a-z]?\)",
+    r"https?://|www\.|doi\s*:|10\.\d{4,9}/|\[[^\]]*\]|<[^>]*>|"
+    r"\([^)]*[,;]\s*(?:19|20)\d{2}[a-z]?\)",
     re.IGNORECASE,
 )
+QUESTION_START = re.compile(
+    r"^(what|which|who|where|when|why|how|is|are|was|were|can|could|do|does|did|"
+    r"should|would|will|has|have|had|to what extent)\b", re.IGNORECASE,
+)
+RESEARCH_SCHEMA = {
+    "type": "json_schema",
+    "json_schema": {
+        "name": "folio_research_questions",
+        "strict": True,
+        "schema": {
+            "type": "object",
+            "properties": {
+                key: {"type": "array", "items": {"type": "string"}}
+                for key, _ in RESEARCH_SECTIONS
+            },
+            "required": [key for key, _ in RESEARCH_SECTIONS],
+            "additionalProperties": False,
+        },
+    },
+}
+STRICT_MODELS = {"openai/gpt-oss-20b", "openai/gpt-oss-120b", "qwen/qwen3.8-27b", "meta-models/muse-spark-open"}
+FOLIO_QUESTIONS = {
+    "background_questions": (
+        "What key terms and historical context should a reader understand first?",
+        "Which primary sources would establish a reliable background for this topic?",
+    ),
+    "angles_to_explore": (
+        "How do competing explanations or perspectives differ?",
+        "Which concrete examples would help readers understand the central issue?",
+    ),
+    "fact_check_questions": (
+        "Which claims need dates, figures, or evidence from original sources?",
+        "What independent evidence could contradict the central argument?",
+    ),
+}
+
+
+def normalize_question(value):
+    """Accept common harmless formatting variations; never return provider links."""
+    if not isinstance(value, str) or len(value) > 700:
+        return None
+    item = " ".join(value.split())
+    item = re.sub(r"^(?:[-*•]\s+|\d+[.)]\s+)", "", item).strip()
+    # Models may bold or quote a bullet even when asked to return plain strings.
+    item = item.strip("*_\"'“”‘’ ").strip()
+    if not 5 <= len(item) <= 350 or FORBIDDEN_REFERENCE.search(item):
+        return None
+    if not item.endswith("?"):
+        if not QUESTION_START.match(item):
+            return None
+        item = item.rstrip(".! ") + "?"
+    return item
 
 
 def format_research_notes(raw):
-    """Keep unverified research prompts distinct from claimed citations or an article."""
-    if not isinstance(raw, str) or len(raw) > 12_000:
-        raise ValueError("Invalid model response")
-    payload = json.loads(raw)
-    if not isinstance(payload, dict) or set(payload) != {key for key, _ in RESEARCH_SECTIONS}:
-        raise ValueError("Unexpected research fields")
+    """Keep valid questions, repair benign formatting and label template fallbacks.
+
+    One invalid item must not discard an entire successful upstream completion.
+    Invalid or missing groups receive clearly labeled local guidance; fabricated
+    links/citations are never passed through.
+    """
+    payload = {}
+    malformed = False
+    if isinstance(raw, str) and len(raw) <= 12_000:
+        try:
+            content = raw.strip()
+            # Be tolerant of fenced JSON in custom-model JSON mode.
+            content = re.sub(r"^```(?:json)?\s*|\s*```$", "", content, flags=re.IGNORECASE)
+            parsed = json.loads(content)
+            if isinstance(parsed, dict):
+                payload = parsed
+            else:
+                malformed = True
+        except (ValueError, TypeError):
+            malformed = True
+    else:
+        malformed = True
+
     sections = []
+    generated_count = 0
+    template_count = 0
+    discarded = 0
     for key, label in RESEARCH_SECTIONS:
-        items = payload[key]
-        if not isinstance(items, list) or not 1 <= len(items) <= 5:
-            raise ValueError("Invalid research prompt list")
+        items = payload.get(key)
+        if isinstance(items, str):
+            items = items.splitlines()
+        if not isinstance(items, list):
+            items = []
         prompts = []
-        for item in items:
-            if not isinstance(item, str):
-                raise ValueError("Invalid research prompt")
-            item = item.strip()
-            if (
-                not 5 <= len(item) <= 350 or not item.endswith("?")
-                or any(c in item for c in "\r\n")
-                or FORBIDDEN_REFERENCE.search(item)
-            ):
-                raise ValueError("Expected concise questions without source references")
-            prompts.append(f"- {item}")
+        seen = set()
+        for item in items[:20]:
+            normalized = normalize_question(item)
+            if not normalized:
+                discarded += 1
+                continue
+            if normalized.casefold() in seen:
+                continue
+            seen.add(normalized.casefold())
+            prompts.append(f"- {normalized}")
+            generated_count += 1
+            if len(prompts) == 5:
+                break
+        if not prompts:
+            for question in FOLIO_QUESTIONS[key]:
+                prompts.append(f"- {question}")
+                template_count += 1
         sections.append(f"### {label}\n\n" + "\n".join(prompts))
-    return "\n\n".join(sections)
+
+    generation = "model" if template_count == 0 else ("mixed" if generated_count else "template")
+    if malformed or discarded or template_count:
+        logger.info("Research response normalized: discarded=%d, template=%d, malformed=%s",
+                    discarded, template_count, malformed)
+    return "\n\n".join(sections), generation
 
 
 @api_view(["POST"])
@@ -100,7 +186,7 @@ def generate_blog(request):
         )
 
     model = os.getenv("GROQ_MODEL") or MODEL_DEFAULT
-    model_options = {"reasoning_effort": "low", "max_completion_tokens": 1400} if model.startswith("openai/gpt-oss-") else {"max_completion_tokens": 700}
+    model_options = {"reasoning_effort": "low", "max_completion_tokens": 1800} if model.startswith("openai/gpt-oss-") else {"max_completion_tokens": 700}
     try:
         client = Groq(api_key=api_key, timeout=20.0, max_retries=0)
         completion = client.chat.completions.create(
@@ -120,11 +206,11 @@ def generate_blog(request):
                 },
                 {"role": "user", "content": json.dumps({"topic": topic}, ensure_ascii=False)},
             ],
-            response_format={"type": "json_object"},
+            response_format=RESEARCH_SCHEMA if model in STRICT_MODELS else {"type": "json_object"},
             **model_options,
             temperature=0.3,
         )
-        notes = format_research_notes(completion.choices[0].message.content)
+        notes, generation = format_research_notes(completion.choices[0].message.content if completion.choices else None)
     except AuthenticationError:
         logger.warning("Groq rejected the configured API credential")
         return Response({"error": "Groq rejected the API key. Verify GROQ_API_KEY in your local environment."},
@@ -149,13 +235,21 @@ def generate_blog(request):
             status=status.HTTP_502_BAD_GATEWAY,
         )
 
+    disclaimer = RESEARCH_DISCLAIMER
+    if generation == "mixed":
+        disclaimer = ("Some model-generated questions were unusable. Missing sections were supplemented "
+                      "with Folio's local research checklist. No sources or claims were verified.")
+    elif generation == "template":
+        disclaimer = ("The model did not return usable questions. This is Folio's general research checklist, "
+                      "not AI-generated research. Try a more specific topic or use Find Sources.")
     return Response({
         "topic": topic,
         "content": notes,
         "model": model,
         "generated_by": request.user.username,
         "verification": "unverified",
-        "disclaimer": RESEARCH_DISCLAIMER,
+        "generation": generation,
+        "disclaimer": disclaimer,
     })
 
 

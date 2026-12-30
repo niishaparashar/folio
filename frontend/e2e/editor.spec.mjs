@@ -26,6 +26,18 @@ test('register, sign in, recover a saved draft, publish, edit, and search', asyn
     await expect(page.getByTestId('research-actions').getByRole('button', { name: 'Find Sources' })).toBeVisible()
     await page.getByRole('button', { name: 'AI Research' }).click()
     await expect(page.getByText(/AI research is not configured/)).toBeVisible()
+    // A malformed provider completion yields a clearly labelled checklist, not a false AI success.
+    await page.route('**/api/ai/generate-blog/', route => route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({topic: 'Urban trees', content: '### Background questions\n\n- What evidence should I check?',
+            generation: 'template', disclaimer: 'This is Folio’s general checklist, not AI-generated research.'}),
+    }))
+    await page.getByRole('button', { name: 'AI Research' }).click()
+    await expect(page.getByText(/FOLIO CHECKLIST · URBAN TREES/)).toBeVisible()
+    await expect(page.getByText(/not AI-generated research/)).toBeVisible()
+    await page.unroute('**/api/ai/generate-blog/')
+
     await page.getByRole('textbox', { name: 'Headline' }).fill(headline)
     await page.getByRole('textbox', { name: 'Article content' }).fill(content)
     await page.getByLabel(/tags \(comma separated\)/i).fill('browser-testing')
