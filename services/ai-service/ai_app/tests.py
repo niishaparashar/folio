@@ -50,6 +50,32 @@ class StyleMetricTests(SimpleTestCase):
         self.assertTrue(result["suggestions"])
         self.assertIn("not probabilities of authorship", result["disclaimer"])
 
+    def test_entire_maximum_length_article_is_scored_without_truncation(self):
+        from .analyzer import get_words
+        from .style_scores import original_style_scores
+        self.assertEqual(MAX_CONTENT_LENGTH, 100_000)
+        article = (SAMPLE * (MAX_CONTENT_LENGTH // len(SAMPLE) + 1))[:MAX_CONTENT_LENGTH]
+        result = analyze_writing(article)
+        self.assertNotIn("error", result)
+        expected = original_style_scores(article)
+        self.assertEqual(result["human_percent"], expected["human_percent"])
+        self.assertEqual(result["ai_percent"], expected["ai_percent"])
+        self.assertEqual(result["criteria"], expected["metrics"])
+        self.assertEqual(result["word_count"], len(get_words(article)))
+        self.assertIn("100,000", analyze_writing(article + "x")["error"])
+
+    def test_sentence_split_does_not_retry_every_suffix_of_punctuation_run(self):
+        import re
+        from .analyzer import SENTENCE_PATTERN
+        old_pattern = re.compile(r"[.!?]+(?:[\s\"”’]+|$)|\n{2,}")
+        sample = "One sentence... Another one!? \"Quote.\"\n\nNo break!!!word. End!"
+        self.assertEqual(SENTENCE_PATTERN.split(sample), old_pattern.split(sample))
+        # A long punctuation run followed by a letter is not a sentence delimiter.
+        article = SAMPLE + "!" * 70_000 + "word continues normally."
+        result = analyze_writing(article)
+        self.assertNotIn("error", result)
+        self.assertEqual(len(result["criteria"]), 6)
+
     def test_short_sentence_sample_has_null_spread(self):
         passage = "Here is a longer passage, with many ordinary English words for a single illustrative sentence."
         self.assertIsNone(analyze_writing(passage)["metrics"]["sentence_variation"]["value"])
@@ -91,6 +117,14 @@ class AiEndpointTests(SimpleTestCase):
         self.assertEqual(response.json()["human_percent"] + response.json()["ai_percent"], 100)
         self.assertEqual(len(response.json()["criteria"]), 6)
         self.assertEqual(response.json()["metrics"]["filler_phrases"]["value"], 1)
+
+    def test_published_article_length_is_accepted_by_analysis_endpoint(self):
+        article = (SAMPLE + " ") * 250
+        self.assertGreater(len(article), 20_000)
+        response = self.client.post("/api/ai/analyze-writing/", {"content": article}, format="json")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()["word_count"], len(article.split()))
+        self.assertEqual(len(response.json()["criteria"]), 6)
 
     def test_analyzer_rate_limit(self):
         for _ in range(30):

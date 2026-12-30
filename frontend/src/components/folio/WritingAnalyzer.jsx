@@ -3,7 +3,7 @@ import { motion } from "framer-motion";
 import { aiAPI } from "@/api/axios";
 import WritingAnalysisResults from "./WritingAnalysisResults";
 
-const MAX_LENGTH = 20000;
+const MAX_LENGTH = 100000;
 const SAMPLE_TEXT = "I've been thinking about this for a while, and honestly, I don't think most people realize how much the way we consume information has changed. Back in 2015, if you wanted to know something, you'd read three different articles and form your own take. Now? You prompt a machine, skim the output, and hit publish. I'm guilty of it too. The thing is — the facts might be right. But the thought never happened. And that gap between information and thought is where everything interesting used to live.";
 
 export default function WritingAnalyzer() {
@@ -19,7 +19,7 @@ export default function WritingAnalyzer() {
       return;
     }
     if (content.length > MAX_LENGTH) {
-      setError("Use at most 20,000 characters.");
+      setError(`Use at most ${MAX_LENGTH.toLocaleString()} characters.`);
       return;
     }
     setLoading(true);
@@ -77,7 +77,7 @@ export default function WritingAnalyzer() {
             <button type="button" onClick={useSample} disabled={loading} style={s.sampleBtn}>
               Use sample text →
             </button>
-            <span style={s.stat}>{text.length.toLocaleString()} / 20,000</span>
+            <span style={s.stat}>{text.length.toLocaleString()} / {MAX_LENGTH.toLocaleString()}</span>
             <button type="submit" disabled={loading} style={loading ? { ...s.analyzeBtn, opacity: 0.5 } : s.analyzeBtn}>
               {loading ? "Analyzing..." : "Analyze writing"}
             </button>

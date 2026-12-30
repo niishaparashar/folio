@@ -1,0 +1,44 @@
+/* Keep the article's existing Back action in reach, without changing navigation. */
+.folio-post-detail-back {
+    position: sticky;
+    top: 68px;
+    z-index: 3;
+    background: #111111;
+    padding: 7px 0 11px;
+    margin-bottom: 16px;
+    border-bottom: 1px solid #302e2b;
+}
+
+.folio-post-detail-back > button {
+    display: inline-flex !important;
+    align-items: center;
+    min-height: 40px;
+    margin: 0 !important;
+    padding: 0 12px !important;
+    border: 1px solid #645f56 !important;
+    border-radius: 4px;
+    background: #1a1917 !important;
+    color: #e9e2d7 !important;
+    font-weight: 500;
+    white-space: nowrap;
+}
+
+.folio-post-detail-back > button:hover {
+    background: #292621 !important;
+    border-color: #a59a8a !important;
+}
+
+/* Larger viewports have a reading gutter; float the action there rather than
+   obscuring the body of the article. On narrow screens the solid sticky strip
+   occupies its own space just below the site navigation. */
+@media (min-width: 1024px) {
+    .folio-post-detail-back {
+        top: 76px;
+        width: fit-content;
+        padding: 0;
+        background: transparent;
+        border: 0;
+        margin-left: -110px;
+        margin-bottom: -40px;
+    }
+}
