@@ -13,12 +13,13 @@ export default function ResearchBrief({ result }) {
     const sections = result.sections || []
     return (
         <section data-testid="research-brief" style={{ color: '#e5e7eb', lineHeight: 1.75, fontSize: 14 }}>
-            {sections.length ? sections.map(section => (
-                <section key={section.title} style={{ marginBottom: 20 }}>
-                    <h3 style={{ color: '#f7f5ef', fontFamily: 'Lora, serif', fontSize: 18, margin: '0 0 8px', fontWeight: 600 }}>{section.title}</h3>
+            {sections.length ? sections.map((section, sectionIndex) => (
+                <section key={sectionIndex} style={{ marginBottom: 20 }}>
+                    {section.title && <h3 style={{ color: '#f7f5ef', fontFamily: 'Lora, serif', fontSize: 18, margin: '0 0 8px', fontWeight: 600 }}>{section.title}</h3>}
                     {section.paragraphs.map((paragraph, index) => (
                         <p key={index} style={{ margin: '0 0 12px' }}>
                             {paragraph.text}{' '}
+                            {paragraph.source_ids.length === 0 && <span style={{ color: '#e9cf8c', fontSize: 12 }}> (Model knowledge; not sourced.)</span>}
                             {paragraph.source_ids.map(id => {
                                 const source = byId.get(id)
                                 const url = trustedLink(source?.url)

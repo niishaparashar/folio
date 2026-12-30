@@ -13,47 +13,50 @@ from .research_sources import (
 )
 
 logger = logging.getLogger(__name__)
-BRIEF_SECTIONS = (
-    ("overview", "Overview"),
-    ("background", "Background and key facts"),
-    ("concepts", "Key concepts explained"),
-    ("implications", "Why it matters"),
-    ("limitations", "Uncertainties and further research"),
-)
 BRIEF_DISCLAIMER = (
-    "AI synthesis of retrieved Wikipedia introductions and available scholarly abstracts, "
-    "not a fact-check or a full-text literature review. Numbered citations link to the "
-    "retrieved records; open the originals to confirm each claim. Bibliographic-only "
-    "records are suggestions for further reading, not evidence used in the brief."
+    "Citations link to retrieved Wikipedia introductions and available scholarly abstracts, "
+    "not an independent fact-check or full-text literature review. Text marked as model "
+    "knowledge is not supported by retrieved evidence. Verify important claims in original sources."
 )
 BRIEF_SCHEMA = {
     "type": "json_schema",
     "json_schema": {
-        "name": "folio_research_brief",
+        "name": "folio_research_answer",
         "strict": True,
         "schema": {
             "type": "object",
             "properties": {
-                key: {
+                "sections": {
                     "type": "array",
                     "items": {
                         "type": "object",
                         "properties": {
-                            "text": {"type": "string"},
-                            "source_ids": {"type": "array", "items": {"type": "integer"}},
+                            "title": {"type": "string"},
+                            "paragraphs": {
+                                "type": "array",
+                                "items": {
+                                    "type": "object",
+                                    "properties": {
+                                        "text": {"type": "string"},
+                                        "source_ids": {"type": "array", "items": {"type": "integer"}},
+                                    },
+                                    "required": ["text", "source_ids"],
+                                    "additionalProperties": False,
+                                },
+                            },
                         },
-                        "required": ["text", "source_ids"],
+                        "required": ["title", "paragraphs"],
                         "additionalProperties": False,
                     },
-                } for key, _ in BRIEF_SECTIONS
+                },
             },
-            "required": [key for key, _ in BRIEF_SECTIONS],
+            "required": ["sections"],
             "additionalProperties": False,
         },
     },
 }
 STRICT_MODELS = {"openai/gpt-oss-20b", "openai/gpt-oss-120b", "qwen/qwen3.8-27b", "meta-models/muse-spark-open"}
-UNTRUSTED_LINK = re.compile(r"https?://|www\.|doi\s*:|10\.\d{4,9}/|\[[^\]]*\]\([^)]*\)|<[^>]*>", re.I)
+UNTRUSTED_LINK = re.compile(r"https?://|www\.|doi\s*:|10\.\d{4,9}/|\[[^\]]*\]\([^)]*\)|\[\d+\]|<[^>]*>", re.I)
 
 
 def wikipedia_evidence(topic):
@@ -174,23 +177,33 @@ def normalize_brief(raw, allowed_ids):
             pass
     sections = []
     discarded = 0
-    for key, label in BRIEF_SECTIONS:
-        items = payload.get(key)
-        if not isinstance(items, list):
+    items = payload.get("sections")
+    if not isinstance(items, list):
+        return [], 0
+    for section in items[:8]:
+        if not isinstance(section, dict) or not isinstance(section.get("title"), str) or not isinstance(section.get("paragraphs"), list):
+            discarded += 1
+            continue
+        title = " ".join(section["title"].split())
+        if len(title) > 140 or UNTRUSTED_LINK.search(title):
+            discarded += 1
             continue
         paragraphs = []
-        for entry in items[:5]:
+        for entry in section["paragraphs"][:8]:
             if not isinstance(entry, dict) or not isinstance(entry.get("text"), str) or not isinstance(entry.get("source_ids"), list):
                 discarded += 1
                 continue
             text = " ".join(entry["text"].split())
-            ids = list(dict.fromkeys(ref for ref in entry["source_ids"] if type(ref) is int and ref in allowed_ids))[:4]
-            if not 15 <= len(text) <= 1100 or not ids or UNTRUSTED_LINK.search(text):
+            declared_ids = entry["source_ids"]
+            ids = list(dict.fromkeys(ref for ref in declared_ids if type(ref) is int and ref in allowed_ids))[:4]
+            # Empty citations explicitly indicate unsourced model knowledge, not retrieved evidence.
+            # Never silently turn a fabricated or metadata-only citation into a valid one.
+            if not 3 <= len(text) <= 1500 or (declared_ids and not ids) or UNTRUSTED_LINK.search(text):
                 discarded += 1
                 continue
             paragraphs.append({"text": text, "source_ids": ids})
         if paragraphs:
-            sections.append({"title": label, "paragraphs": paragraphs})
+            sections.append({"title": title, "paragraphs": paragraphs})
     if discarded:
         logger.info("Research brief normalization discarded %d unsupported paragraphs", discarded)
     return sections, discarded
@@ -198,8 +211,8 @@ def normalize_brief(raw, allowed_ids):
 
 def to_markdown(sections):
     return "\n\n".join(
-        f"### {section['title']}\n\n" + "\n\n".join(
-            p["text"] + " " + " ".join(f"[{source}]" for source in p["source_ids"])
+        (f"### {section['title']}\n\n" if section["title"] else "") + "\n\n".join(
+            p["text"] + (" " + " ".join(f"[{source}]" for source in p["source_ids"]) if p["source_ids"] else " (Model knowledge; not sourced.)")
             for p in section["paragraphs"]
         )
         for section in sections
