@@ -126,7 +126,12 @@ class AiEndpointTests(SimpleTestCase):
         self.assertEqual(create.call_count, 1)
         self.assertEqual(create.call_args.kwargs["model"], "openai/gpt-oss-20b")
         self.assertEqual(create.call_args.kwargs["reasoning_effort"], "low")
-        self.assertIn("Answer the user's actual question directly", create.call_args.kwargs["messages"][0]["content"])
+        self.assertEqual(create.call_args.kwargs["max_completion_tokens"], 4096)
+        system_prompt = create.call_args.kwargs["messages"][0]["content"]
+        self.assertIn("Answer the user's actual question directly", system_prompt)
+        self.assertIn("concrete developments", system_prompt)
+        self.assertIn("competing explanations", system_prompt)
+        self.assertIn("no fixed template", system_prompt)
         self.assertEqual(groq.call_args.kwargs["timeout"], 20.0)
 
     @patch("ai_app.views.Groq")
