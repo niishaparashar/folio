@@ -1,0 +1,119 @@
+/* Posts feed only: align the existing editorial design to a consistent grid. */
+.folio-posts-page .folio-posts-hero-actions {
+    justify-content: center;
+    gap: 10px;
+}
+
+.folio-posts-page .folio-feed-action {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 42px;
+    padding: 0 18px;
+    border: 1px solid #6d675e;
+    border-radius: 3px;
+    font-family: 'DM Sans', sans-serif;
+    font-size: 13px;
+    font-weight: 600;
+    line-height: 1.3;
+    text-decoration: none;
+    white-space: nowrap;
+    cursor: pointer;
+}
+
+.folio-posts-page .folio-feed-action-primary {
+    background: #f0e9df;
+    color: #1a1816;
+    border-color: #f0e9df;
+}
+
+.folio-posts-page .folio-feed-action-primary:hover {
+    background: #fffaf2;
+    border-color: #fffaf2;
+}
+
+.folio-posts-page .folio-feed-action-secondary {
+    color: #e7e0d5;
+    background: transparent;
+}
+
+.folio-posts-page .folio-feed-action-secondary:hover {
+    background: #262320;
+    border-color: #a79e90;
+}
+
+.folio-posts-page .folio-posts-layout {
+    grid-template-columns: minmax(0, 1fr) 280px;
+    gap: 36px;
+    padding: 32px 24px 48px;
+}
+
+.folio-posts-page .folio-posts-filters {
+    display: grid;
+    grid-template-columns: minmax(0, 1.35fr) minmax(0, 0.9fr) auto auto;
+    align-items: end;
+    gap: 10px;
+    margin-bottom: 30px;
+}
+
+.folio-posts-page .folio-posts-filters label {
+    gap: 7px;
+    color: #d1c9be;
+    font-size: 13px;
+    font-weight: 500;
+}
+
+.folio-posts-page .folio-posts-filters input {
+    width: 100%;
+    min-height: 42px;
+    padding: 0 12px;
+    border-color: #59544d;
+    background: #1b1918;
+    color: #f2ece3;
+    font-size: 14px;
+    line-height: 1.4;
+}
+
+.folio-posts-page .folio-posts-filters input::placeholder {
+    color: #a9a398;
+}
+
+.folio-posts-page .folio-posts-sidebar {
+    position: sticky;
+    top: 80px;
+}
+
+.folio-posts-page .folio-post-preview a:hover,
+.folio-posts-page .folio-posts-sidebar a:hover {
+    text-decoration: underline;
+    text-underline-offset: 3px;
+}
+
+.folio-posts-page .folio-posts-sidebar > div:last-child > div:last-child {
+    border-bottom: 0 !important;
+}
+
+@media (max-width: 880px) {
+    .folio-posts-page .folio-posts-layout {
+        grid-template-columns: minmax(0, 1fr);
+        gap: 28px;
+    }
+
+    .folio-posts-page .folio-posts-sidebar {
+        position: static;
+    }
+
+    .folio-posts-page .folio-posts-filters {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+}
+
+@media (max-width: 480px) {
+    .folio-posts-page .folio-posts-filters label {
+        grid-column: 1 / -1;
+    }
+
+    .folio-posts-page .folio-posts-hero {
+        padding: 32px 16px 28px !important;
+    }
+}

@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { postAPI, errorMessage } from '../api/axios'
 import { useAuth } from '../context/AuthContext'
+import './Posts.css'
 
 function Posts() {
     const [feed, setFeed] = useState(null)
@@ -77,28 +78,31 @@ function Posts() {
     }
 
     return (
-        <div style={styles.page}>
+        <div className="folio-posts-page" style={styles.page}>
             {/* Film grain */}
             <div aria-hidden style={styles.grain} />
 
             {/* Hero */}
-            <div style={styles.hero}>
+            <section className="folio-posts-hero" style={styles.hero}>
                 <p style={styles.heroKicker}>THE FOLIO OBSERVER</p>
                 <h1 style={styles.heroTitle}>Ideas worth reading</h1>
                 <p style={styles.heroSub}>Thoughtful writing from the Folio community</p>
                 {user && (
-                    <div className="folio-actions"><Link to="/posts/create" style={styles.heroBtn}>Start writing →</Link><Link to="/posts/drafts" style={styles.heroBtn}>My drafts</Link></div>
+                    <div className="folio-actions folio-posts-hero-actions">
+                        <Link to="/posts/create" className="folio-feed-action folio-feed-action-primary">Start writing →</Link>
+                        <Link to="/posts/drafts" className="folio-feed-action folio-feed-action-secondary">My drafts</Link>
+                    </div>
                 )}
-            </div>
+            </section>
 
             {/* Feed */}
-            <div className="folio-feed-layout" style={styles.layout}>
+            <div className="folio-feed-layout folio-posts-layout" style={styles.layout}>
                 <main style={styles.feed}>
-                    <form onSubmit={applyFilters} className="folio-filters">
+                    <form onSubmit={applyFilters} className="folio-filters folio-posts-filters">
                         <label>Search posts<input value={searchInput} onChange={e => setSearchInput(e.target.value)} placeholder="Title or article text" /></label>
                         <label>Tag<input value={tagInput} onChange={e => setTagInput(e.target.value)} placeholder="e.g. python" /></label>
-                        <button type="submit" style={styles.heroBtn}>Search</button>
-                        <button type="button" className="folio-link-button" onClick={() => {
+                        <button type="submit" className="folio-feed-action folio-feed-action-primary">Search</button>
+                        <button type="button" className="folio-feed-action folio-feed-action-secondary" onClick={() => {
                             setSearchInput(''); setTagInput(''); setQuery({ search: '', tag: '', page: 1 })
                         }}>Clear</button>
                     </form>
@@ -118,6 +122,7 @@ function Posts() {
                     ) : (
                         posts.map((post, index) => (
                             <article
+                                className="folio-post-preview"
                                 key={post.id}
                                 style={{ ...styles.card, ...(index === 0 && query.page === 1 ? styles.cardFirst : {}) }}
                             >
@@ -186,7 +191,7 @@ function Posts() {
                 </main>
 
                 {/* Sidebar */}
-                <aside style={styles.sidebar}>
+                <aside className="folio-posts-sidebar" style={styles.sidebar}>
                     <div style={styles.sideCard}>
                         <h3 style={styles.sideTitle}>About Folio</h3>
                         <p style={styles.sideText}>
@@ -258,38 +263,40 @@ const styles = {
         backgroundColor: '#111111',
     },
     loadingText: {
-        color: 'rgba(255,255,255,0.3)',
+        color: '#bdb8b0',
         fontFamily: 'monospace',
-        fontSize: 11,
+        fontSize: 12,
         letterSpacing: '0.2em',
     },
     hero: {
         textAlign: 'center',
-        padding: '64px 24px 48px',
-        borderBottom: '1px solid rgba(255,255,255,0.08)',
+        padding: '42px 24px 36px',
+        borderBottom: '1px solid #343230',
         position: 'relative',
         zIndex: 1,
     },
     heroKicker: {
-        fontSize: 9,
-        letterSpacing: '0.35em',
-        color: 'rgba(255,255,255,0.3)',
-        fontFamily: 'monospace',
-        marginBottom: 16,
+        fontSize: 11,
+        letterSpacing: '0.28em',
+        color: '#c3bcb2',
+        fontFamily: 'JetBrains Mono, monospace',
+        marginBottom: 12,
     },
     heroTitle: {
         fontFamily: 'Lora, serif',
-        fontSize: 42,
+        fontSize: 'clamp(34px, 4.3vw, 48px)',
         fontWeight: 600,
-        color: 'rgba(255,255,255,0.92)',
-        marginBottom: 12,
-        letterSpacing: '-0.5px',
+        color: '#f3eee6',
+        marginBottom: 10,
+        lineHeight: 1.18,
+        letterSpacing: '-0.9px',
     },
     heroSub: {
-        fontSize: 15,
-        color: 'rgba(255,255,255,0.4)',
-        marginBottom: 28,
-        fontWeight: 300,
+        fontSize: 16,
+        color: '#c6c1b8',
+        lineHeight: 1.6,
+        marginBottom: 22,
+        fontWeight: 400,
     },
     heroBtn: {
         display: 'inline-block',
@@ -305,10 +312,7 @@ const styles = {
     layout: {
         maxWidth: '1100px',
         margin: '0 auto',
-        padding: '48px 24px',
         display: 'grid',
-        gridTemplateColumns: '1fr 280px',
-        gap: '48px',
         alignItems: 'start',
         position: 'relative',
         zIndex: 1,
@@ -316,6 +320,7 @@ const styles = {
     feed: {
         display: 'flex',
         flexDirection: 'column',
+        minWidth: 0,
     },
     empty: { textAlign: 'center', padding: '80px 20px' },
     emptyTitle: {
@@ -325,63 +330,64 @@ const styles = {
         marginBottom: 8,
     },
     emptySub: {
-        color: 'rgba(255,255,255,0.3)',
+        color: '#c1bcb3',
         fontSize: 14,
         marginBottom: 24,
     },
     card: {
-        padding: '28px 0',
-        borderBottom: '1px solid rgba(255,255,255,0.07)',
-        cursor: 'pointer',
+        padding: '27px 0',
+        borderBottom: '1px solid #343230',
+        overflowWrap: 'anywhere',
     },
-    cardFirst: { paddingTop: 0 },
+    cardFirst: { paddingTop: 0, paddingBottom: 32 },
     featuredBadge: {
         display: 'inline-block',
-        fontSize: 9,
+        fontSize: 11,
         fontWeight: 600,
-        color: 'rgba(255,255,255,0.3)',
-        letterSpacing: '0.2em',
-        fontFamily: 'monospace',
-        marginBottom: 12,
+        color: '#d3c9b8',
+        letterSpacing: '0.16em',
+        fontFamily: 'JetBrains Mono, monospace',
+        marginBottom: 10,
     },
     cardMeta: {
         display: 'flex',
         alignItems: 'center',
-        gap: 6,
+        gap: 8,
+        flexWrap: 'wrap',
         marginBottom: 10,
     },
     author: {
         fontSize: 13,
         fontWeight: 500,
-        color: 'rgba(255,255,255,0.55)',
+        color: '#d6d0c6',
         textDecoration: 'none',
     },
-    dot: { color: 'rgba(255,255,255,0.2)', fontSize: 13 },
-    date: { fontSize: 13, color: 'rgba(255,255,255,0.3)' },
+    dot: { color: '#8f8a82', fontSize: 13 },
+    date: { fontSize: 13, color: '#b3aea5' },
     cardTitle: {
         fontFamily: 'Lora, serif',
-        fontSize: 20,
+        fontSize: 'clamp(22px, 2.2vw, 25px)',
         fontWeight: 600,
-        color: 'rgba(255,255,255,0.88)',
-        marginBottom: 10,
-        lineHeight: '1.4',
+        color: '#f0eae1',
+        marginBottom: 9,
+        lineHeight: 1.35,
         letterSpacing: '-0.2px',
     },
     cardTitleLarge: {
         fontFamily: 'Lora, serif',
-        fontSize: 28,
+        fontSize: 'clamp(26px, 3vw, 34px)',
         fontWeight: 600,
-        color: 'rgba(255,255,255,0.92)',
-        marginBottom: 12,
-        lineHeight: '1.3',
-        letterSpacing: '-0.4px',
+        color: '#f3eee6',
+        marginBottom: 11,
+        lineHeight: 1.28,
+        letterSpacing: '-0.6px',
     },
     excerpt: {
-        fontSize: 15,
-        color: 'rgba(255,255,255,0.45)',
-        lineHeight: '1.7',
-        marginBottom: 16,
-        fontWeight: 300,
+        fontSize: 15.5,
+        color: '#c4bfb6',
+        lineHeight: 1.72,
+        marginBottom: 17,
+        fontWeight: 400,
     },
     cardFooter: {
         display: 'flex',
@@ -390,8 +396,8 @@ const styles = {
     },
     readMore: {
         fontSize: 13,
-        color: 'rgba(255,255,255,0.6)',
-        fontWeight: 500,
+        color: '#e7e0d5',
+        fontWeight: 600,
         textDecoration: 'none',
     },
     footerRight: {
@@ -401,17 +407,17 @@ const styles = {
     },
     likeBtn: {
         fontSize: 14,
-        color: 'rgba(255,255,255,0.3)',
+        color: '#bcb6ad',
         background: 'none',
         border: 'none',
         cursor: 'pointer',
         padding: 0,
         fontFamily: 'DM Sans, sans-serif',
     },
-    likeBtnActive: { color: '#e0245e' },
+    likeBtnActive: { color: '#f36b94' },
     deleteBtn: {
         fontSize: 12,
-        color: 'rgba(200,60,60,0.7)',
+        color: '#f49a9a',
         background: 'none',
         border: 'none',
         cursor: 'pointer',
@@ -422,53 +428,52 @@ const styles = {
         display: 'flex',
         flexDirection: 'column',
         gap: 16,
-        position: 'sticky',
-        top: 80,
+        minWidth: 0,
     },
     sideCard: {
-        border: '1px solid rgba(255,255,255,0.08)',
-        padding: '20px',
-        backgroundColor: 'rgba(255,255,255,0.03)',
+        border: '1px solid #3c3935',
+        padding: '22px',
+        backgroundColor: '#191817',
     },
     sideTitle: {
         fontFamily: 'Lora, serif',
-        fontSize: 15,
+        fontSize: 18,
         fontWeight: 600,
-        color: 'rgba(255,255,255,0.75)',
-        marginBottom: 10,
+        color: '#eee7dc',
+        marginBottom: 12,
     },
     sideText: {
-        fontSize: 13,
-        color: 'rgba(255,255,255,0.4)',
-        lineHeight: '1.6',
+        fontSize: 14,
+        color: '#c4bfb6',
+        lineHeight: 1.65,
         marginBottom: 16,
-        fontWeight: 300,
+        fontWeight: 400,
     },
     sideBtn: {
         display: 'inline-block',
-        border: '1px solid rgba(255,255,255,0.2)',
-        color: 'rgba(255,255,255,0.7)',
-        padding: '7px 16px',
+        border: '1px solid #655f55',
+        color: '#e7e0d5',
+        padding: '10px 14px',
         fontSize: 11,
-        fontFamily: 'monospace',
+        fontFamily: 'JetBrains Mono, monospace',
         letterSpacing: '0.1em',
         textDecoration: 'none',
     },
     statRow: {
         display: 'flex',
         alignItems: 'center',
-        gap: 10,
-        padding: '8px 0',
-        borderBottom: '1px solid rgba(255,255,255,0.05)',
+        gap: 12,
+        padding: '11px 0',
+        borderBottom: '1px solid #33312e',
     },
     statNum: {
-        fontSize: 18,
+        fontSize: 21,
         fontWeight: 600,
-        color: 'rgba(255,255,255,0.75)',
-        minWidth: 40,
+        color: '#f0eae1',
+        minWidth: 42,
         fontFamily: 'Lora, serif',
     },
-    statLabel: { fontSize: 13, color: 'rgba(255,255,255,0.35)' },
+    statLabel: { fontSize: 13, color: '#c4bfb6' },
     overlay: {
         position: 'fixed',
         inset: 0,
