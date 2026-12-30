@@ -42,3 +42,29 @@
         margin-bottom: -40px;
     }
 }
+
+.folio-post-detail .folio-markdown p { margin: 0 0 1.2em; }
+.folio-post-detail .folio-markdown :is(h1,h2,h3,h4) {
+    margin: 1.5em 0 0.6em;
+    color: #f3eee6;
+    font-family: 'Lora', Georgia, serif;
+    line-height: 1.35;
+    font-weight: 600;
+}
+.folio-post-detail .folio-markdown h1 { font-size: 29px; }
+.folio-post-detail .folio-markdown h2 { font-size: 25px; }
+.folio-post-detail .folio-markdown h3 { font-size: 21px; }
+.folio-post-detail .folio-markdown h4 { font-size: 18px; }
+.folio-post-detail .folio-markdown ul { padding-inline-start: 24px; list-style: disc; margin: 0 0 1.2em; }
+.folio-post-detail .folio-markdown ol { padding-inline-start: 24px; list-style: decimal; margin: 0 0 1.2em; }
+.folio-post-detail .folio-markdown li { margin: 6px 0; }
+.folio-post-detail .folio-markdown blockquote { border-left: 2px solid #645f56; padding-left: 18px; color: #e7e0d5; margin: 1.2em 0; }
+.folio-post-detail .folio-markdown a { color: #e7e0d5; text-decoration: underline; text-underline-offset: 3px; }
+.folio-post-detail .folio-markdown pre { padding: 16px; background: #191817; border: 1px solid #3c3935; border-radius: 3px; margin-bottom: 1.2em; }
+.folio-post-detail .folio-markdown img { display: block; height: auto; max-width: 100%; margin: 1.2em auto; border-radius: 3px; }
+.folio-post-detail .folio-markdown hr { border: 0; border-top: 1px solid #3c3935; margin: 2em 0; }
+.folio-post-detail .folio-link-button { min-height: 42px; display: inline-flex; align-items: center; border-color: #645f56; color: #e7e0d5; font-size: 13px; }
+.folio-post-detail textarea::placeholder { color: #aaa398; }
+@media (max-width: 360px) {
+    .folio-post-detail-back { top: 108px; }
+}

@@ -1,0 +1,122 @@
+/* Landing keeps its distinct editorial intro and newspaper spread. Align the
+   readable marketing sections and controls with Folio's application grid. */
+.folio-landing-editorial {
+    --landing-gutter: max(24px, calc((100% - 1052px) / 2));
+}
+.folio-landing-editorial .folio-landing-nav-space { height: 110px; }
+
+.folio-landing-editorial [data-testid="site-nav"] {
+    padding: 10px var(--landing-gutter) !important;
+    background: #111111 !important;
+    border-bottom-color: #343230 !important;
+    gap: 20px;
+}
+.folio-landing-editorial [data-testid="site-nav"] a,
+.folio-landing-editorial [data-testid="site-nav"] > div:first-child .font-mono {
+    color: #c4bfb6 !important;
+}
+.folio-landing-editorial [data-testid="site-nav"] > div:first-child .font-display {
+    color: #f3eee6 !important;
+}
+.folio-landing-editorial [data-testid="site-nav"] > div:nth-child(2) { gap: 20px !important; }
+.folio-landing-editorial [data-testid="site-nav"] button,
+.folio-landing-editorial [data-testid="hero-section"] button,
+.folio-landing-editorial [data-testid="final-cta-section"] button {
+    min-height: 42px;
+    padding: 0 18px !important;
+    border-radius: 3px !important;
+    font-family: 'DM Sans', sans-serif;
+    font-size: 13px !important;
+    letter-spacing: 0 !important;
+    font-weight: 600 !important;
+    white-space: nowrap;
+}
+.folio-landing-editorial [data-testid="site-nav"] button:last-child,
+.folio-landing-editorial [data-testid="hero-cta-start"],
+.folio-landing-editorial [data-testid="final-cta-create"] {
+    background: #f0e9df !important;
+    color: #1a1816 !important;
+    border: 1px solid #f0e9df !important;
+}
+.folio-landing-editorial [data-testid="hero-cta-community"],
+.folio-landing-editorial [data-testid="final-cta-signin"],
+.folio-landing-editorial [data-testid="site-nav"] button:not(:last-child) {
+    background: transparent !important;
+    color: #e7e0d5 !important;
+    border: 1px solid #645f56 !important;
+}
+.folio-landing-editorial :is([data-testid="hero-section"], [data-testid="manifesto-section"], [data-testid="how-it-works-section"], [data-testid="tech-stack-section"], [data-testid="final-cta-section"], [data-testid="site-footer"], #analyzer > section) {
+    padding-inline: var(--landing-gutter) !important;
+}
+.folio-landing-editorial :is([data-testid="hero-section"], [data-testid="manifesto-section"], [data-testid="how-it-works-section"], [data-testid="tech-stack-section"], [data-testid="final-cta-section"], #analyzer > section) :is(h2,h3) {
+    color: #f3eee6 !important;
+}
+.folio-landing-editorial :is([data-testid="hero-section"], [data-testid="how-it-works-section"], [data-testid="tech-stack-section"], #analyzer > section) p {
+    color: #c4bfb6 !important;
+}
+.folio-landing-editorial [data-testid="hero-section"] .font-display > div {
+    font-size: clamp(36px, 5.3vw, 64px) !important;
+    line-height: 1.13;
+    color: #f3eee6 !important;
+}
+.folio-landing-editorial [data-testid="hero-section"] .font-display > div + div {
+    color: #c4bfb6 !important;
+}
+.folio-landing-editorial [data-testid="final-cta-section"] h2 {
+    font-size: clamp(34px, 5vw, 60px) !important;
+    line-height: 1.13 !important;
+}
+.folio-landing-editorial [data-testid="hero-section"] > .font-mono:first-child,
+.folio-landing-editorial [data-testid="final-cta-section"] > .font-mono:first-child {
+    margin-bottom: 26px !important;
+    color: #c3bcb2 !important;
+}
+.folio-landing-editorial [data-testid="hero-section"] > .font-body {
+    margin-top: 32px !important;
+}
+.folio-landing-editorial [data-testid="hero-section"] > .font-mono:nth-last-child(2) { left: var(--landing-gutter) !important; }
+.folio-landing-editorial [data-testid="hero-section"] > .font-mono:last-child { right: var(--landing-gutter) !important; }
+
+.folio-landing-editorial #analyzer textarea {
+    background: #1b1918 !important;
+    color: #f2ece3 !important;
+}
+.folio-landing-editorial #analyzer textarea::placeholder { color: #a9a398; }
+.folio-landing-editorial #analyzer button {
+    min-height: 42px;
+    border-radius: 3px;
+}
+
+@media (max-width: 760px) {
+    .folio-landing-editorial { --landing-gutter: 16px; }
+    .folio-landing-editorial .folio-landing-nav-space { height: 178px; }
+    .folio-landing-editorial [data-testid="site-nav"] {
+        display: grid !important;
+        grid-template-columns: minmax(0, 1fr);
+        justify-items: center;
+        gap: 7px !important;
+    }
+    .folio-landing-editorial [data-testid="site-nav"] > div {
+        flex-wrap: wrap;
+        justify-content: center;
+        min-width: 0;
+    }
+    .folio-landing-editorial [data-testid="site-nav"] > div:nth-child(2) {
+        order: 3;
+        gap: 14px !important;
+    }
+    .folio-landing-editorial [data-testid="site-nav"] > div:nth-child(3) {
+        gap: 8px !important;
+    }
+    .folio-landing-editorial [data-testid="site-nav"] > div:nth-child(2) a {
+        font-size: 10px !important;
+        letter-spacing: 0.09em !important;
+    }
+    .folio-landing-editorial [data-testid="site-nav"] button { padding: 0 12px !important; }
+    .folio-landing-editorial :is([data-testid="manifesto-section"], [data-testid="how-it-works-section"], [data-testid="tech-stack-section"], [data-testid="final-cta-section"], #analyzer > section) {
+        padding-block: 56px !important;
+    }
+    .folio-landing-editorial [data-testid="hero-section"] { padding-block: 40px 100px !important; }
+    .folio-landing-editorial [data-testid="hero-section"] > .font-mono:nth-last-child(2) { max-width: 64%; overflow-wrap: anywhere; }
+    .folio-landing-editorial [data-testid="tech-stack-section"] > div { grid-template-columns: minmax(0, 1fr) !important; gap: 32px !important; }
+}

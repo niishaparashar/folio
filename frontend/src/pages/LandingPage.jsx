@@ -14,6 +14,7 @@ import NewspaperSpread from "@/components/folio/NewspaperSpread";
 import TickerStrip from "@/components/folio/TickerStrip";
 import PageIndicator from "@/components/folio/PageIndicator";
 import WritingAnalyzer from "@/components/folio/WritingAnalyzer";
+import "./LandingEditorial.css";
 
 export default function LandingPage() {
   const [runKey, setRunKey] = useState(0);
@@ -24,7 +25,7 @@ export default function LandingPage() {
   const openSignIn = () => navigate("/login");
 
   return (
-    <div data-testid="folio-app" style={{ background: "#080808", position: "relative" }}>
+    <div data-testid="folio-app" className="folio-landing-editorial" style={{ background: "#111111", position: "relative" }}>
       {/* Ambient depth */}
       <div aria-hidden style={{ pointerEvents: "none", position: "absolute", inset: 0, background: "radial-gradient(60% 35% at 18% 12%, rgba(245,240,232,0.045) 0%, rgba(0,0,0,0) 60%),radial-gradient(50% 40% at 92% 42%, rgba(245,240,232,0.04) 0%, rgba(0,0,0,0) 65%),radial-gradient(70% 40% at 22% 78%, rgba(245,240,232,0.035) 0%, rgba(0,0,0,0) 60%)", zIndex: 0 }} />
       {/* Film grain */}
@@ -49,7 +50,7 @@ export default function LandingPage() {
           />
           <TickerStrip />
         </div>
-        <div style={{ height: 110 }} />
+        <div className="folio-landing-nav-space" />
         <PageIndicator />
 
         <div id="hero"><Hero onSignUp={openSignUp} onSignIn={openSignIn} /></div>

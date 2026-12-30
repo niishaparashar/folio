@@ -1,0 +1,86 @@
+/* Profile and sign-in/register only: match the warm editorial feed controls. */
+.folio-auth-page input::placeholder,
+.folio-profile-page input::placeholder,
+.folio-profile-page textarea::placeholder {
+    color: #a9a398;
+}
+.folio-auth-page button[type="submit"]:not(:disabled):hover {
+    filter: brightness(1.08);
+}
+.folio-profile-page main {
+    max-width: 820px;
+    min-width: 0;
+}
+.folio-profile-page .folio-profile-filters {
+    display: grid;
+    grid-template-columns: minmax(0, 1.35fr) minmax(0, 0.9fr) auto auto;
+    align-items: end;
+    gap: 10px;
+    margin-bottom: 24px;
+}
+.folio-profile-page .folio-profile-filters label {
+    gap: 7px;
+    color: #d1c9be;
+    font-size: 13px;
+    font-weight: 500;
+}
+.folio-profile-page .folio-profile-filters input {
+    min-height: 42px;
+    padding: 0 12px;
+    border-color: #645f56;
+    background: #1b1918;
+    color: #f2ece3;
+    font-size: 14px;
+    line-height: 1.4;
+}
+.folio-profile-page .folio-profile-filters button,
+.folio-profile-page .folio-pagination button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 42px;
+    padding: 0 18px;
+    border: 1px solid #645f56;
+    border-radius: 3px;
+    color: #e7e0d5;
+    background: transparent;
+    font-family: 'DM Sans', sans-serif;
+    font-size: 13px;
+    font-weight: 600;
+    white-space: nowrap;
+    cursor: pointer;
+}
+.folio-profile-page .folio-profile-filters button[type="submit"] {
+    border-color: #f0e9df;
+    background: #f0e9df;
+    color: #1a1816;
+}
+.folio-profile-page .folio-profile-filters button:not(:disabled):hover,
+.folio-profile-page .folio-pagination button:not(:disabled):hover {
+    filter: brightness(1.15);
+}
+.folio-profile-page article a:hover {
+    text-decoration: underline;
+    text-underline-offset: 3px;
+}
+.folio-profile-page .folio-profile-back button {
+    min-height: 42px;
+    color: #e7e0d5 !important;
+    font-size: 13px !important;
+}
+@media (max-width: 760px) {
+    .folio-profile-page .folio-profile-filters {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+}
+@media (max-width: 480px) {
+    .folio-profile-page .folio-profile-filters label {
+        grid-column: 1 / -1;
+    }
+    .folio-profile-page .folio-profile-row {
+        flex-direction: column-reverse;
+    }
+    .folio-profile-page .folio-profile-row > :first-child {
+        width: 100%;
+    }
+}
