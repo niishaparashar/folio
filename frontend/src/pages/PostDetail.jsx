@@ -1,3 +1,4 @@
+import WritingAnalysisResults from "../components/folio/WritingAnalysisResults"
 import { useState, useEffect } from 'react'
 import { useParams, useNavigate, Link } from 'react-router-dom'
 import ReactMarkdown from 'react-markdown'
@@ -140,7 +141,7 @@ function PostDetailContent({ id }) {
                         <ReactMarkdown skipHtml>{post.content}</ReactMarkdown>
                     </div>
                 </div>
-                {/* Writing style metrics — descriptive, never an authorship score. */}
+                {/* Original six-signal style score, not a validated authorship detector. */}
                 <div style={analysisStyles.section}>
                     {analysisError && <p className="folio-status-error" role="alert">{analysisError}</p>}
                     {!analysis ? <button onClick={handleAnalyze} disabled={analyzing} style={analysisStyles.analyzeBtn}>
@@ -150,21 +151,7 @@ function PostDetailContent({ id }) {
                             <h4 style={analysisStyles.panelTitle}>Writing style analysis</h4>
                             <button onClick={() => setAnalysis(null)} style={analysisStyles.closeBtn} aria-label="Close analysis">✕</button>
                         </div>
-                        <div style={analysisStyles.stats}>
-                            <span style={analysisStyles.stat}>{analysis.word_count} words</span>
-                            <span style={analysisStyles.stat}>{analysis.sentence_count} sentences</span>
-                        </div>
-                        <div style={analysisStyles.metrics}>
-                            {Object.values(analysis.metrics || {}).map(metric => <div key={metric.label} style={analysisStyles.metric}>
-                                <div style={analysisStyles.metricHeader}>
-                                    <span style={analysisStyles.metricLabel}>{metric.label}</span>
-                                    <span style={analysisStyles.metricScore}>{metric.value == null ? 'Insufficient sample' : [metric.value, metric.unit].filter(Boolean).join(' ')}</span>
-                                </div>
-                                <span style={analysisStyles.metricDesc}>{metric.description}</span>
-                            </div>)}
-                        </div>
-                        {!!analysis.suggestions?.length && <ul>{analysis.suggestions.map(suggestion => <li key={suggestion}>{suggestion}</li>)}</ul>}
-                        <p style={analysisStyles.disclaimer}>{analysis.disclaimer}</p>
+                        <WritingAnalysisResults result={analysis} />
                     </div>}
                 </div>
 
@@ -491,7 +478,7 @@ const analysisStyles = {
         borderRadius: '4px',
         padding: '8px 16px',
         fontSize: '12px',
-        color: 'rgba(255,255,255,0.4)',
+        color: '#e5e7eb',
         cursor: 'pointer',
         fontFamily: 'monospace',
         letterSpacing: '0.1em',
@@ -511,7 +498,7 @@ const analysisStyles = {
     panelTitle: {
         fontSize: '12px',
         fontWeight: '600',
-        color: 'rgba(255,255,255,0.5)',
+        color: '#e5e7eb',
         margin: 0,
         fontFamily: 'monospace',
         letterSpacing: '0.1em',
@@ -521,7 +508,7 @@ const analysisStyles = {
         background: 'none',
         border: 'none',
         cursor: 'pointer',
-        color: 'rgba(255,255,255,0.2)',
+        color: '#d1d5db',
         fontSize: '14px',
         padding: '0',
     },
@@ -617,7 +604,7 @@ const analysisStyles = {
     },
     metricDesc: {
         fontSize: '11px',
-        color: 'rgba(255,255,255,0.2)',
+        color: '#d1d5db',
     },
     stats: {
         display: 'flex',

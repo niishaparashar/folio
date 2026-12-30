@@ -1,16 +1,18 @@
-"""Descriptive, local writing-style metrics, not an authorship classifier."""
+"""Validated writing-style analysis and the original Folio scoring heuristic."""
 
 import math
 import re
 import unicodedata
 
+from .style_scores import original_style_scores
+
 MAX_CONTENT_LENGTH = 20_000
 MIN_CONTENT_LENGTH = 50
 MIN_WORDS = 10
 DISCLAIMER = (
-    "These descriptive metrics are intended for English prose. They reflect this sample's style, "
-    "not writing quality, originality, or whether a person or an AI wrote it. "
-    "Results can vary by genre, sample length and language."
+    "These percentages are Folio's original weighted style heuristics, not probabilities of authorship "
+    "or a measure of how much text was written by AI. They are not proof of authorship, "
+    "originality or writing quality. Scores vary with genre, sample length and language."
 )
 
 FILLER_PHRASES = (
@@ -104,7 +106,13 @@ def analyze_writing(text):
     if not suggestions:
         suggestions.append("Read the passage aloud; check whether each sentence advances your main idea.")
 
+    heuristic = original_style_scores(text)
     return {
+        "human_percent": heuristic["human_percent"],
+        "ai_percent": heuristic["ai_percent"],
+        "verdict": heuristic["verdict"],
+        "verdict_color": heuristic["verdict_color"],
+        "criteria": heuristic["metrics"],
         "word_count": word_count,
         "sentence_count": sentence_count,
         "metrics": {

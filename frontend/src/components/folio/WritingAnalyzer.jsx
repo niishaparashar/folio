@@ -1,14 +1,10 @@
 import { useState } from "react";
 import { motion } from "framer-motion";
 import { aiAPI } from "@/api/axios";
+import WritingAnalysisResults from "./WritingAnalysisResults";
 
 const MAX_LENGTH = 20000;
 const SAMPLE_TEXT = "I've been thinking about this for a while, and honestly, I don't think most people realize how much the way we consume information has changed. Back in 2015, if you wanted to know something, you'd read three different articles and form your own take. Now? You prompt a machine, skim the output, and hit publish. I'm guilty of it too. The thing is — the facts might be right. But the thought never happened. And that gap between information and thought is where everything interesting used to live.";
-
-function formatMetric(metric) {
-  if (metric.value == null) return "More text needed";
-  return metric.unit === "%" ? `${metric.value}%` : `${metric.value} ${metric.unit}`;
-}
 
 export default function WritingAnalyzer() {
   const [text, setText] = useState("");
@@ -55,12 +51,12 @@ export default function WritingAnalyzer() {
       >
         <div style={s.eyebrow}>— TRY IT LIVE</div>
         <h2 style={s.title}>
-          Discover your writing rhythm.{" "}
-          <span style={s.titleAccent}>Keep your own voice.</span>
+          Human-like or AI-like writing?{" "}
+          <span style={s.titleAccent}>Explore six style signals.</span>
         </h2>
         <p style={s.subtitle}>
-          Explore sentence length, vocabulary diversity and personal voice in a passage of English prose.
-          These descriptive metrics help you reflect on style; they do not identify whether a person or an AI wrote something.
+          Explore Folio’s six-criterion weighted score for human-like and AI-like writing style.
+          These percentages are style heuristics, not evidence of who or what wrote the text.
         </p>
         <form
           style={s.inputWrap}
@@ -96,32 +92,7 @@ export default function WritingAnalyzer() {
               transition={{ duration: 0.5 }}
               style={s.results}
             >
-              <div style={s.stats}>
-                <div style={s.scoreBlock}>
-                  <span style={s.scoreNum}>{result.word_count}</span>
-                  <span style={s.scoreLabel}>Words</span>
-                </div>
-                <div style={s.scoreBlock}>
-                  <span style={s.scoreNum}>{result.sentence_count}</span>
-                  <span style={s.scoreLabel}>Estimated sentences</span>
-                </div>
-              </div>
-              <dl style={s.metrics}>
-                {Object.values(result.metrics).map((metric) => (
-                  <div key={metric.label} style={s.metric}>
-                    <div style={s.metricHeader}>
-                      <dt style={s.metricLabel}>{metric.label}</dt>
-                      <dd style={s.metricValue}>{formatMetric(metric)}</dd>
-                    </div>
-                    <dd style={s.metricDesc}>{metric.description}</dd>
-                  </div>
-                ))}
-              </dl>
-              <h3 style={s.suggestionTitle}>Ideas to consider when revising</h3>
-              <ul style={s.suggestions}>
-                {result.suggestions.map((suggestion) => <li key={suggestion}>{suggestion}</li>)}
-              </ul>
-              <p style={s.disclaimer}>{result.disclaimer}</p>
+              <WritingAnalysisResults result={result} />
             </motion.div>
           )}
         </div>
