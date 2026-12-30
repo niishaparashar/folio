@@ -1,4 +1,5 @@
 import ReactMarkdown from 'react-markdown'
+import remarkGfm from 'remark-gfm'
 
 // Render only text and links built from actual retrieved source records.
 function trustedLink(value) {
@@ -14,7 +15,7 @@ export default function ResearchBrief({ result }) {
     const byUrl = new Map(sources.filter(source => trustedLink(source.url)).map(source => [trustedLink(source.url), source]))
     return (
         <section data-testid="research-brief" style={{ color: '#e5e7eb', lineHeight: 1.75, fontSize: 14, overflowWrap: 'anywhere' }}>
-            <ReactMarkdown skipHtml components={{
+            <ReactMarkdown skipHtml remarkPlugins={[remarkGfm]} components={{
                 a: ({ href, children }) => {
                     const url = trustedLink(href)
                     const source = byUrl.get(url)
@@ -31,6 +32,11 @@ export default function ResearchBrief({ result }) {
                 ul: ({ children }) => <ul style={{ paddingLeft: 22, listStyle: 'disc', margin: '0 0 12px' }}>{children}</ul>,
                 ol: ({ children }) => <ol style={{ paddingLeft: 22, listStyle: 'decimal', margin: '0 0 12px' }}>{children}</ol>,
                 pre: ({ children }) => <pre style={{ overflowX: 'auto', padding: 10, background: '#080808' }}>{children}</pre>,
+                table: ({ children }) => <div role="region" aria-label="Research answer table" tabIndex={0} style={{ maxWidth: '100%', overflowX: 'auto', margin: '12px 0 16px' }}>
+                    <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13, lineHeight: 1.5 }}>{children}</table>
+                </div>,
+                th: ({ children, align }) => <th scope="col" style={{ minWidth: 112, padding: '10px 12px', border: '1px solid #444', background: '#222', color: '#f7f5ef', textAlign: align || 'left', verticalAlign: 'top', overflowWrap: 'anywhere' }}>{children}</th>,
+                td: ({ children, align }) => <td style={{ minWidth: 112, padding: '10px 12px', border: '1px solid #444', textAlign: align || 'left', verticalAlign: 'top', overflowWrap: 'anywhere' }}>{children}</td>,
             }}>{result.content || ''}</ReactMarkdown>
             {result.warnings?.map(warning => <p key={warning} role="status" style={{ color: '#e9cf8c', fontSize: 13, marginBottom: 8 }}>{warning}</p>)}
             {sources.length > 0 && (
@@ -55,3 +61,4 @@ export default function ResearchBrief({ result }) {
         </section>
     )
 }
+

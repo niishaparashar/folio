@@ -159,7 +159,8 @@ test('research answers a direct question without mandatory headings and labels u
         return route.fulfill({
             status: 200, contentType: 'application/json',
             body: JSON.stringify({
-                topic: question, content: paragraph + '\n\n**Harvest now, decrypt later** is another reason to prepare early.', generation: 'model',
+                topic: question, content: paragraph + '\n\n**Harvest now, decrypt later** is another reason to prepare early.\n\n' +
+                    '| Category | Representative algorithms | Key idea |\n| --- | --- | --- |\n| Lattice-based | ML-KEM, ML-DSA | Hard lattice problems |', generation: 'model',
                 verification: 'unverified_model_knowledge',
                 disclaimer: 'AI-generated answer from model knowledge; no retrieved sources cited.',
                 sources: [], warnings: [],
@@ -173,7 +174,15 @@ test('research answers a direct question without mandatory headings and labels u
     await expect(answer.getByText(paragraph, { exact: false })).toBeVisible()
     await expect(page.getByText('AI-generated answer from model knowledge; no retrieved sources cited.', { exact: true })).toBeVisible()
     await expect(answer.getByText('Harvest now, decrypt later', { exact: true })).toBeVisible()
+    const tableRegion = answer.getByRole('region', { name: 'Research answer table' })
+    const table = tableRegion.getByRole('table')
+    await expect(table).toBeVisible()
+    await expect(table.getByRole('columnheader', { name: 'Representative algorithms' })).toBeVisible()
+    await expect(table.getByRole('cell', { name: 'ML-KEM, ML-DSA' })).toBeVisible()
+    await expect(tableRegion).toHaveCSS('overflow-x', 'auto')
+    await expect(answer.getByText('| Category |', { exact: false })).toHaveCount(0)
     await expect(answer.getByText(/Sources cited in this answer/)).toHaveCount(0)
     await expect(answer.getByRole('heading')).toHaveCount(0)
     await expect(answer.getByRole('link')).toHaveCount(0)
 })
+
