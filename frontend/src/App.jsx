@@ -2,6 +2,7 @@ import { Routes, Route, Navigate, useLocation, useParams } from 'react-router-do
 import { lazy, Suspense } from 'react'
 import { useAuth } from './context/AuthContext'
 import Navbar from './components/Navbar'
+const OAuthComplete = lazy(() => import('./components/OAuthOptions').then(module => ({ default: module.OAuthComplete })))
 const Login = lazy(() => import('./pages/Login'))
 const Register = lazy(() => import('./pages/Register'))
 const Posts = lazy(() => import('./pages/Posts'))
@@ -26,11 +27,12 @@ function App() {
 
     return (
         <>
-            {!["/", "/login", "/register", "/posts/create"].includes(location.pathname) && <Navbar />}
+            {!["/", "/login", "/register", "/oauth/complete", "/posts/create"].includes(location.pathname) && <Navbar />}
             <Suspense fallback={<main role="status" style={{ padding: 32, color: "#ddd" }}>Loading Folio…</main>}>
             <Routes>
                 <Route path="/" element={<LandingPage />} />
                 <Route path="/login" element={<Login />} />
+                <Route path="/oauth/complete" element={<OAuthComplete />} />
                 <Route path="/register" element={<Register />} />
                 <Route path="/posts" element={<Posts />} />
                 <Route path="/posts/:id" element={<PostDetail />} />
