@@ -1,266 +1,138 @@
-import re
+"""Descriptive, local writing-style metrics, not an authorship classifier."""
+
 import math
-from collections import Counter
+import re
+import unicodedata
 
+MAX_CONTENT_LENGTH = 20_000
+MIN_CONTENT_LENGTH = 50
+MIN_WORDS = 10
+DISCLAIMER = (
+    "These descriptive metrics are intended for English prose. They reflect this sample's style, "
+    "not writing quality, originality, or whether a person or an AI wrote it. "
+    "Results can vary by genre, sample length and language."
+)
 
-# Common AI hedge phrases and filler patterns
-HEDGE_PHRASES = [
-    'it is worth noting', 'it is important to note', 'it is worth mentioning',
-    'importantly', 'furthermore', 'moreover', 'additionally', 'in conclusion',
-    'in summary', 'to summarize', 'it should be noted', 'needless to say',
-    'as previously mentioned', 'as mentioned earlier', 'it goes without saying',
-    'first and foremost', 'last but not least', 'in today\'s world',
-    'in the modern era', 'in recent years', 'with that being said',
-    'that being said', 'having said that', 'at the end of the day',
-    'when it comes to', 'it is clear that', 'it is evident that',
-    'there is no doubt', 'without a doubt', 'undoubtedly', 'certainly',
-    'delve into', 'dive into', 'shed light', 'in the realm of',
-    'it\'s worth noting', 'take a closer look', 'in this article',
-    'in this blog post', 'in this essay', 'we will explore',
-    'we will discuss', 'let us explore', 'let\'s dive',
-]
-
-# Words humans use that AI rarely does naturally
-HUMAN_MARKERS = [
-    'honestly', 'actually', 'basically', 'literally', 'kind of',
-    'sort of', 'i think', 'i feel', 'i believe', 'i noticed',
-    'i realized', 'i found', 'to be honest', 'truth is',
-    'funny thing', 'weird thing', 'the thing is',
-]
-
-
-def get_sentences(text):
-    """Split text into sentences."""
-    sentences = re.split(r'(?<=[.!?])\s+', text.strip())
-    return [s for s in sentences if len(s.split()) > 2]
+FILLER_PHRASES = (
+    "it is worth noting", "it is important to note", "it should be noted",
+    "in today's world", "first and foremost", "needless to say",
+    "with that being said", "at the end of the day", "when it comes to",
+    "in this article", "in this blog post", "in this essay",
+)
+PERSONAL_PRONOUNS = {"i", "me", "my", "mine", "myself", "we", "us", "our", "ours", "ourselves"}
+WORD_PATTERN = re.compile(r"[^\W\d_]+(?:['’][^\W\d_]+)*", flags=re.UNICODE)
+SENTENCE_PATTERN = re.compile(r"[.!?]+(?:[\s\"”’]+|$)|\n{2,}")
+PUNCTUATION_TYPES = {".", ",", ";", ":", "?", "!", "—", "…"}
 
 
 def get_words(text):
-    """Extract clean words from text."""
-    words = re.findall(r'\b[a-zA-Z]+\b', text.lower())
-    return words
+    return WORD_PATTERN.findall(text.lower().replace("’", "'"))
 
 
-def compute_burstiness(sentences):
-    """
-    Burstiness measures variance in sentence length.
-    High variance = more human-like writing.
-    Low variance = uniform AI-like writing.
-    Returns 0-1 where 1 = very bursty (human).
-    """
-    if len(sentences) < 3:
-        return 0.5
-
-    lengths = [len(s.split()) for s in sentences]
-    mean = sum(lengths) / len(lengths)
-    variance = sum((l - mean) ** 2 for l in lengths) / len(lengths)
-    std_dev = math.sqrt(variance)
-
-    # Coefficient of variation
-    cv = std_dev / mean if mean > 0 else 0
-
-    # CV > 0.5 is very bursty (human), < 0.2 is very uniform (AI)
-    score = min(1.0, cv / 0.6)
-    return round(score, 3)
+def get_sentences(text):
+    # Practical approximation: abbreviations and headings may skew sentence counts.
+    return [part for part in SENTENCE_PATTERN.split(text.strip()) if get_words(part)]
 
 
-def compute_vocabulary_diversity(words):
-    """
-    Type-Token Ratio — unique words / total words.
-    Higher = more diverse vocabulary.
-    AI tends to repeat similar words across a text.
-    Returns 0-1 where 1 = very diverse.
-    """
-    if len(words) < 10:
-        return 0.5
-
-    unique = len(set(words))
-    total = len(words)
-
-    # Raw TTR drops with longer texts so we use root TTR
-    rttr = unique / math.sqrt(total)
-
-    # Normalize — typical range is 3-8 for most texts
-    score = min(1.0, rttr / 7.0)
-    return round(score, 3)
+def count_phrases(text):
+    counts = {}
+    for phrase in FILLER_PHRASES:
+        count = len(re.findall(rf"(?<!\w){re.escape(phrase)}(?!\w)", text))
+        if count:
+            counts[phrase] = count
+    return counts
 
 
-def compute_hedge_score(text_lower, words):
-    """
-    Count AI hedge phrases and filler words.
-    More hedges = more AI-like.
-    Returns 0-1 where 1 = very hedgy (AI).
-    """
-    if not words:
-        return 0.0
-
-    hedge_count = 0
-    for phrase in HEDGE_PHRASES:
-        hedge_count += text_lower.count(phrase)
-
-    # Normalize by text length (per 100 words)
-    per_100 = (hedge_count / len(words)) * 100
-
-    # More than 3 per 100 words is very AI-like
-    score = min(1.0, per_100 / 3.0)
-    return round(score, 3)
-
-
-def compute_human_marker_score(text_lower, words):
-    """
-    Count first-person and human conversational markers.
-    More markers = more human-like.
-    Returns 0-1 where 1 = very human.
-    """
-    if not words:
-        return 0.5
-
-    marker_count = 0
-    for marker in HUMAN_MARKERS:
-        marker_count += text_lower.count(marker)
-
-    per_100 = (marker_count / len(words)) * 100
-    score = min(1.0, per_100 / 2.0)
-    return round(score, 3)
-
-
-def compute_sentence_length_uniformity(sentences):
-    """
-    AI tends to write sentences of very similar length (15-25 words).
-    Humans vary wildly — short punchy lines mixed with long ones.
-    Returns 0-1 where 1 = very uniform (AI-like).
-    """
-    if len(sentences) < 3:
-        return 0.5
-
-    lengths = [len(s.split()) for s in sentences]
-    mean = sum(lengths) / len(lengths)
-
-    # Count sentences within tight range of mean (±4 words)
-    in_range = sum(1 for l in lengths if abs(l - mean) <= 4)
-    uniformity = in_range / len(lengths)
-
-    return round(uniformity, 3)
-
-
-def compute_punctuation_variety(text):
-    """
-    Humans use more varied punctuation — dashes, questions, exclamations.
-    AI tends to use periods almost exclusively.
-    Returns 0-1 where 1 = very varied (human).
-    """
-    total_sentences = len(re.findall(r'[.!?]', text))
-    if total_sentences == 0:
-        return 0.5
-
-    questions = len(re.findall(r'\?', text))
-    exclamations = len(re.findall(r'!', text))
-    dashes = len(re.findall(r'—|--|\s-\s', text))
-    ellipsis = len(re.findall(r'\.{3}|…', text))
-
-    variety_count = questions + exclamations + dashes + ellipsis
-    score = min(1.0, (variety_count / total_sentences) * 2)
-    return round(score, 3)
+def metric(label, value, unit, description):
+    return {"label": label, "value": value, "unit": unit, "description": description}
 
 
 def analyze_writing(text):
-    """
-    Main analysis function. Returns full breakdown.
-    """
-    if not text or len(text.strip()) < 50:
-        return {
-            'error': 'Text too short to analyze (minimum 50 characters)'
-        }
+    if not isinstance(text, str):
+        return {"error": "Content must be a text string."}
+    # Bound both raw and trimmed inputs before doing any regex work.
+    if len(text) > MAX_CONTENT_LENGTH:
+        return {"error": f"Content must be at most {MAX_CONTENT_LENGTH:,} characters."}
 
-    text_lower = text.lower()
-    sentences = get_sentences(text)
+    text = text.strip()
+    if len(text) < MIN_CONTENT_LENGTH:
+        return {"error": f"Enter at least {MIN_CONTENT_LENGTH} characters of prose."}
+
+    letters = [letter for letter in text if letter.isalpha()]
+    if not letters:
+        return {"error": "Enter prose containing words, not only punctuation or numbers."}
+    # The lexical metrics are English-oriented. Avoid reporting spurious zeroes for
+    # unsupported writing systems; this is a script check, not language detection.
+    latin_letters = sum(unicodedata.name(letter, "").startswith("LATIN") for letter in letters)
+    if latin_letters / len(letters) < 0.8:
+        return {"error": "This analyzer currently supports English (Latin-script) prose."}
+
     words = get_words(text)
+    word_count = len(words)
+    if word_count < MIN_WORDS:
+        return {"error": f"Enter at least {MIN_WORDS} words of prose."}
 
-    # Compute all metrics
-    burstiness = compute_burstiness(sentences)
-    vocab_diversity = compute_vocabulary_diversity(words)
-    hedge_score = compute_hedge_score(text_lower, words)
-    human_markers = compute_human_marker_score(text_lower, words)
-    uniformity = compute_sentence_length_uniformity(sentences)
-    punct_variety = compute_punctuation_variety(text)
+    sentences = get_sentences(text)
+    sentence_lengths = [len(get_words(sentence)) for sentence in sentences]
+    sentence_count = len(sentences)
+    mean_length = sum(sentence_lengths) / sentence_count if sentence_count else 0
+    variation = None
+    if sentence_count >= 3:
+        variance = sum((length - mean_length) ** 2 for length in sentence_lengths) / sentence_count
+        variation = math.sqrt(variance)
 
-    # Human signals (higher = more human)
-    human_score = (
-        burstiness * 0.25 +
-        vocab_diversity * 0.20 +
-        human_markers * 0.20 +
-        punct_variety * 0.15 +
-        (1 - uniformity) * 0.10 +
-        (1 - hedge_score) * 0.10
-    )
+    lexical_diversity = 100 * len(set(words)) / word_count
+    normalized = " ".join(text.lower().replace("’", "'").split())
+    fillers = count_phrases(normalized)
+    filler_count = sum(fillers.values())
+    pronoun_count = sum(word.split("'")[0] in PERSONAL_PRONOUNS for word in words)
+    punctuation_count = len(set(text) & PUNCTUATION_TYPES)
 
-    # AI signals (higher = more AI)
-    ai_score = 1 - human_score
-
-    # Convert to percentages
-    human_pct = round(human_score * 100)
-    ai_pct = 100 - human_pct
-
-    # Verdict
-    if human_pct >= 75:
-        verdict = 'Strongly human'
-        verdict_color = 'green'
-    elif human_pct >= 55:
-        verdict = 'Likely human'
-        verdict_color = 'green'
-    elif human_pct >= 45:
-        verdict = 'Mixed signals'
-        verdict_color = 'yellow'
-    elif human_pct >= 25:
-        verdict = 'Likely AI-assisted'
-        verdict_color = 'orange'
-    else:
-        verdict = 'Strongly AI-generated'
-        verdict_color = 'red'
+    suggestions = []
+    if word_count < 100:
+        suggestions.append("For a more representative picture of your style, try a longer passage of at least 100 words.")
+    if any(length > 35 for length in sentence_lengths):
+        suggestions.append("Review sentences over 35 words; split them if separating ideas improves clarity.")
+    if variation is not None and variation < 3:
+        suggestions.append("Sentence lengths are similar. Consider changing the rhythm if it suits your audience.")
+    if fillers:
+        suggestions.append(
+            "Consider whether these stock transitions add meaning: " + ", ".join(sorted(fillers)) + "."
+        )
+    if pronoun_count:
+        suggestions.append("Your passage uses first-person language. Keep it where your perspective is useful.")
+    if not suggestions:
+        suggestions.append("Read the passage aloud; check whether each sentence advances your main idea.")
 
     return {
-        'human_percent': human_pct,
-        'ai_percent': ai_pct,
-        'verdict': verdict,
-        'verdict_color': verdict_color,
-        'word_count': len(words),
-        'sentence_count': len(sentences),
-        'metrics': {
-            'burstiness': {
-                'score': burstiness,
-                'label': 'Sentence variety',
-                'description': 'How much sentence length varies',
-                'human_signal': True,
-            },
-            'vocabulary_diversity': {
-                'score': vocab_diversity,
-                'label': 'Vocabulary diversity',
-                'description': 'Ratio of unique words to total words',
-                'human_signal': True,
-            },
-            'hedge_phrases': {
-                'score': round(1 - hedge_score, 3),
-                'label': 'Avoids AI filler',
-                'description': 'Absence of common AI hedge phrases',
-                'human_signal': True,
-            },
-            'human_markers': {
-                'score': human_markers,
-                'label': 'Personal voice',
-                'description': 'First-person and conversational markers',
-                'human_signal': True,
-            },
-            'punctuation_variety': {
-                'score': punct_variety,
-                'label': 'Punctuation variety',
-                'description': 'Use of questions, dashes, exclamations',
-                'human_signal': True,
-            },
-            'sentence_uniformity': {
-                'score': round(1 - uniformity, 3),
-                'label': 'Length variation',
-                'description': 'Avoidance of uniform sentence lengths',
-                'human_signal': True,
-            },
-        }
+        "word_count": word_count,
+        "sentence_count": sentence_count,
+        "metrics": {
+            "sentence_length": metric(
+                "Average sentence length", round(mean_length, 1), "words",
+                "Estimated words per sentence; useful for reviewing pace and readability.",
+            ),
+            "sentence_variation": metric(
+                "Sentence length spread", round(variation, 1) if variation is not None else None, "words",
+                "Standard deviation of sentence length; available for at least three sentences.",
+            ),
+            "vocabulary_diversity": metric(
+                "Unique-word share", round(lexical_diversity, 1), "%",
+                "Distinct words divided by all words; strongly influenced by sample length.",
+            ),
+            "filler_phrases": metric(
+                "Stock transitions", filler_count, "matches",
+                "Matches from a small list of common English transition phrases.",
+            ),
+            "personal_voice": metric(
+                "First-person pronouns", pronoun_count, "words",
+                "Occurrences of first-person pronouns (including contractions), not a quality score.",
+            ),
+            "punctuation_variety": metric(
+                "Punctuation types", punctuation_count, "types",
+                "Distinct common punctuation marks used, not a measure of authorship.",
+            ),
+        },
+        "suggestions": suggestions,
+        "disclaimer": DISCLAIMER,
     }

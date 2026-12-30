@@ -5,4 +5,5 @@ urlpatterns = [
     path('generate/', views.generate_blog, name='generate'),
     path('generate-blog/', views.generate_blog, name='generate_blog'),
     path('analyze-writing/', views.analyze_writing_view, name='analyze_writing'),
+    path('research-sources/', views.research_sources_view, name='research_sources'),
 ]

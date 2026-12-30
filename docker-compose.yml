@@ -1,118 +1,137 @@
-services:
+# Local, production-shaped stack: only the frontend gateway is published.
+# Use scripts/init_env.py and never commit the generated .env.
+x-backend-env: &backend-env
+  DEBUG: "False"
+  FOLIO_SECURE_TRANSPORT: "False" # loopback HTTP only; public TLS is a separate deployment task
+  TRUST_PROXY: "True"
+  FOLIO_NUM_PROXIES: "1"
+  ALLOWED_HOSTS: "localhost,127.0.0.1,auth-service,post-service,comment-service,ai-service"
+  DB_NAME: ${DB_NAME:-foliodb}
+  DB_USER: ${DB_USER:-foliouser}
+  DB_PASSWORD: ${DB_PASSWORD:?Run python scripts/init_env.py first}
+  DB_HOST: db
+  DB_PORT: "5432"
+  JWT_SIGNING_KEY: ${JWT_SIGNING_KEY:?Run python scripts/init_env.py first}
+  CACHE_URL: redis://cache:6379/0
 
+x-backend: &backend
+  restart: unless-stopped
+
+services:
   db:
-    image: postgres:15
+    image: postgres:15-alpine
     environment:
-      POSTGRES_DB: foliodb
-      POSTGRES_USER: foliouser
-      POSTGRES_PASSWORD: foliopassword
-    ports:
-      - "5433:5432"
+      POSTGRES_DB: ${DB_NAME:-foliodb}
+      POSTGRES_USER: ${DB_USER:-foliouser}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?Run python scripts/init_env.py first}
     volumes:
       - postgres_data:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U foliouser -d foliodb"]
+      test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB"]
       interval: 5s
       timeout: 5s
-      retries: 5
+      retries: 20
+    restart: unless-stopped
+
+  cache:
+    image: redis:7-alpine
+    command: ["redis-server", "--save", "", "--appendonly", "no", "--maxmemory", "64mb", "--maxmemory-policy", "noeviction"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
 
   auth-service:
+    <<: *backend
     build: ./services/auth-service
-    ports:
-      - "8001:8001"
     environment:
-      SECRET_KEY: django-insecure-folio-auth-secret-key-change-in-prod
-      DEBUG: "True"
-      DB_NAME: foliodb
-      DB_USER: foliouser
-      DB_PASSWORD: foliopassword
-      DB_HOST: db
-      DB_PORT: 5432
+      <<: *backend-env
+      SECRET_KEY: ${AUTH_SECRET_KEY:?Run python scripts/init_env.py first}
+      INTERNAL_SERVICE_KEY: ${INTERNAL_SERVICE_KEY:?Run python scripts/init_env.py first}
     depends_on:
       db:
         condition: service_healthy
-    command: >
-      sh -c "python manage.py migrate &&
-             python manage.py runserver 0.0.0.0:8001"
-    restart: on-failure
+      cache:
+        condition: service_healthy
+    command: ["sh", "-c", "python manage.py migrate --noinput && exec gunicorn core.wsgi:application --bind 0.0.0.0:8001 --workers 1 --threads 4 --timeout 45 --access-logfile - --error-logfile -"]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8001/healthz/', timeout=3)"]
+      interval: 5s
+      timeout: 5s
+      retries: 24
+      start_period: 15s
 
   post-service:
+    <<: *backend
     build: ./services/post-service
-    ports:
-      - "8002:8002"
     environment:
-      SECRET_KEY: django-insecure-folio-auth-secret-key-change-in-prod
-      DEBUG: "True"
-      DB_NAME: foliodb
-      DB_USER: foliouser
-      DB_PASSWORD: foliopassword
-      DB_HOST: db
-      DB_PORT: 5432
+      <<: *backend-env
+      SECRET_KEY: ${POST_SECRET_KEY:?Run python scripts/init_env.py first}
     depends_on:
-      db:
+      auth-service:
         condition: service_healthy
-    command: >
-      sh -c "sleep 10 &&
-             python manage.py migrate &&
-             python manage.py runserver 0.0.0.0:8002"
-    restart: on-failure
+    command: ["sh", "-c", "python manage.py migrate --noinput && exec gunicorn core.wsgi:application --bind 0.0.0.0:8002 --workers 1 --threads 4 --timeout 45 --access-logfile - --error-logfile -"]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8002/healthz/', timeout=3)"]
+      interval: 5s
+      timeout: 5s
+      retries: 24
+      start_period: 15s
 
   comment-service:
+    <<: *backend
     build: ./services/comment-service
-    ports:
-      - "8003:8003"
     environment:
-      SECRET_KEY: django-insecure-folio-auth-secret-key-change-in-prod
-      DEBUG: "True"
-      DB_NAME: foliodb
-      DB_USER: foliouser
-      DB_PASSWORD: foliopassword
-      DB_HOST: db
-      DB_PORT: 5432
+      <<: *backend-env
+      SECRET_KEY: ${COMMENT_SECRET_KEY:?Run python scripts/init_env.py first}
+      INTERNAL_SERVICE_KEY: ${INTERNAL_SERVICE_KEY:?Run python scripts/init_env.py first}
+      AUTH_SERVICE_URL: http://auth-service:8001
+      POST_SERVICE_URL: http://post-service:8002
     depends_on:
-      db:
+      post-service:
         condition: service_healthy
-    command: >
-      sh -c "sleep 20 &&
-             python manage.py migrate &&
-             python manage.py runserver 0.0.0.0:8003"
-    restart: on-failure
+    command: ["sh", "-c", "python manage.py migrate --noinput && exec gunicorn core.wsgi:application --bind 0.0.0.0:8003 --workers 1 --threads 4 --timeout 45 --access-logfile - --error-logfile -"]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8003/healthz/', timeout=3)"]
+      interval: 5s
+      timeout: 5s
+      retries: 24
+      start_period: 15s
 
   ai-service:
+    <<: *backend
     build: ./services/ai-service
-    ports:
-      - "8004:8004"
     environment:
-      SECRET_KEY: django-insecure-folio-auth-secret-key-change-in-prod
-      DEBUG: "True"
-      DB_NAME: foliodb
-      DB_USER: foliouser
-      DB_PASSWORD: foliopassword
-      DB_HOST: db
-      DB_PORT: 5432
-      GROQ_API_KEY: ${GROQ_API_KEY}
+      <<: *backend-env
+      SECRET_KEY: ${AI_SECRET_KEY:?Run python scripts/init_env.py first}
+      GROQ_API_KEY: ${GROQ_API_KEY:-}
+      GROQ_MODEL: ${GROQ_MODEL:-llama-3.3-70b-versatile}
     depends_on:
-      db:
+      comment-service:
         condition: service_healthy
-    command: >
-      sh -c "sleep 30 &&
-             python manage.py migrate &&
-             python manage.py runserver 0.0.0.0:8004"
-    restart: on-failure
+    command: ["sh", "-c", "python manage.py migrate --noinput && exec gunicorn core.wsgi:application --bind 0.0.0.0:8004 --workers 1 --threads 4 --timeout 45 --access-logfile - --error-logfile -"]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8004/healthz/', timeout=3)"]
+      interval: 5s
+      timeout: 5s
+      retries: 24
+      start_period: 15s
 
   frontend:
     build: ./frontend
     ports:
-      - "5173:5173"
-    environment:
-      VITE_AUTH_URL: http://auth-service:8001
-      VITE_POST_URL: http://post-service:8002
-      VITE_COMMENT_URL: http://comment-service:8003
-      VITE_AI_URL: http://ai-service:8004
+      - "127.0.0.1:${FOLIO_PORT:-5173}:8080"
     depends_on:
-      - auth-service
-      - post-service
-      - comment-service
-      - ai-service
+      ai-service:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+    restart: unless-stopped
+
 volumes:
   postgres_data:

@@ -1,24 +1,43 @@
 import { useEffect, useState, useRef } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { useAuth } from '../context/AuthContext'
-import { notificationAPI } from '../api/axios'
+import { notificationAPI, errorMessage } from '../api/axios'
 
 function Navbar() {
-    const { user, logout } = useAuth()
+    const { user, sessionId } = useAuth()
+    return <NavbarContent key={sessionId || 'anonymous'} user={user} />
+}
+
+function NavbarContent({ user }) {
+    const { logout } = useAuth()
     const navigate = useNavigate()
     const notificationRef = useRef(null)
     const [showLogoutConfirm, setShowLogoutConfirm] = useState(false)
     const [showNotifications, setShowNotifications] = useState(false)
     const [notifications, setNotifications] = useState([])
     const [unreadCount, setUnreadCount] = useState(0)
+    const [notificationError, setNotificationError] = useState('')
+    const [notificationLoading, setNotificationLoading] = useState(false)
+    const [logoutLoading, setLogoutLoading] = useState(false)
+    const sequence = useRef(0)
 
     useEffect(() => {
-        if (!user) { setNotifications([]); setUnreadCount(0); return }
-        fetchNotifications()
+        if (!user) return
+        let active = true
+        const request = ++sequence.current
+        notificationAPI.getAll()
+            .then(data => {
+                if (active && request === sequence.current) {
+                    setNotifications(data.notifications)
+                    setUnreadCount(data.unread_count)
+                }
+            })
+            .catch(err => { if (active && request === sequence.current) setNotificationError(errorMessage(err, 'Could not load notifications.')) })
+        return () => { active = false }
     }, [user])
 
     useEffect(() => {
-        const handleClickOutside = (e) => {
+        const handleClickOutside = e => {
             if (notificationRef.current && !notificationRef.current.contains(e.target))
                 setShowNotifications(false)
         }
@@ -26,50 +45,59 @@ function Navbar() {
         return () => document.removeEventListener('mousedown', handleClickOutside)
     }, [])
 
-    const fetchNotifications = async () => {
+    const openNotifications = async () => {
+        if (showNotifications) { setShowNotifications(false); return }
+        setShowNotifications(true)
+        setNotificationLoading(true)
+        setNotificationError('')
+        const request = ++sequence.current
         try {
+            // Mark both sources as read, then retrieve their authoritative counts.
+            // A failed read mutation must not silently clear the count.
+            try { await notificationAPI.markRead() }
+            catch (err) { setNotificationError(errorMessage(err, 'Could not mark notifications read.')) }
             const data = await notificationAPI.getAll()
-            setNotifications(data.notifications)
-            setUnreadCount(data.unread_count)
+            if (request === sequence.current) {
+                setNotifications(data.notifications)
+                setUnreadCount(data.unread_count)
+            }
         } catch (err) {
-            console.error('Failed to load notifications')
-        }
+            if (request === sequence.current) setNotificationError(errorMessage(err, 'Could not load notifications.'))
+        } finally { if (request === sequence.current) setNotificationLoading(false) }
     }
 
-    const handleLogout = () => {
-    logout()
-    navigate('/')
-    setShowLogoutConfirm(false)
-}
+    const handleLogout = async () => {
+        setLogoutLoading(true)
+        try { await logout() }
+        catch {
+            // Local state is already cleared; report remote revocation failure.
+            window.alert('Signed out on this device, but server session revocation could not be confirmed.')
+        } finally { navigate('/'); setLogoutLoading(false) }
+    }
 
     return (
         <>
             <header style={styles.header}>
-                <div style={styles.inner}>
+                <div className="folio-navbar-inner" style={styles.inner}>
                     <div style={styles.left}>
                         <Link to="/posts" style={styles.brand}>
                             Folio
                         </Link>
                     </div>
 
-                    <div style={styles.right}>
+                    <div className="folio-navbar-right" style={styles.right}>
                         {user ? (
                             <>
                                 <Link to="/posts/create" style={styles.writeBtn}>
                                     Write
                                 </Link>
+                                <Link to="/posts/drafts" style={styles.writeBtn}>Drafts</Link>
                                 <div style={styles.divider} />
                                 <div style={styles.notificationWrap} ref={notificationRef}>
                                     <button
-                                        onClick={() => {
-                                            const opening = !showNotifications
-                                            setShowNotifications(opening)
-                                            fetchNotifications()
-                                            if (opening) {
-                                                notificationAPI.markRead().catch(() => {})
-                                                setUnreadCount(0)
-                                            }
-                                        }}
+                                        onClick={openNotifications}
+                                        disabled={notificationLoading}
+                                        aria-expanded={showNotifications}
                                         style={styles.bellBtn}
                                         aria-label="Notifications"
                                     >
@@ -84,11 +112,12 @@ function Navbar() {
                                         )}
                                     </button>
                                     {showNotifications && (
-                                        <div style={styles.notificationMenu}>
+                                        <div className="folio-notification-menu" style={styles.notificationMenu}>
                                             <div style={styles.notificationHeader}>
                                                 NOTIFICATIONS
                                             </div>
-                                            {notifications.length === 0 ? (
+                                            {notificationError && <p role="alert" className="folio-status-error">{notificationError}</p>}
+                                            {notificationLoading ? <p style={styles.notificationEmpty}>Loading…</p> : notifications.length === 0 && !notificationError ? (
                                                 <p style={styles.notificationEmpty}>
                                                     No notifications yet.
                                                 </p>
@@ -98,7 +127,7 @@ function Navbar() {
                                                         key={`${item.source}-${item.id}`}
                                                         to={item.post_id ? `/posts/${item.post_id}` : `/profile/${item.actor_username}`}
                                                         onClick={() => setShowNotifications(false)}
-                                                        style={styles.notificationItem}
+                                                        style={{ ...styles.notificationItem, fontWeight: item.is_read ? 400 : 600 }}
                                                     >
                                                         <span>{item.message}</span>
                                                         <small style={styles.notificationTime}>
@@ -137,7 +166,7 @@ function Navbar() {
                         </p>
                         <div style={styles.modalActions}>
                             <button onClick={() => setShowLogoutConfirm(false)} style={styles.cancelBtn}>Stay</button>
-                            <button onClick={handleLogout} style={styles.confirmBtn}>Sign out</button>
+                            <button onClick={handleLogout} disabled={logoutLoading} style={styles.confirmBtn}>Sign out</button>
                         </div>
                     </div>
                 </div>

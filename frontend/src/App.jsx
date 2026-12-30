@@ -1,17 +1,19 @@
 import { Routes, Route, Navigate, useLocation } from 'react-router-dom'
+import { lazy, Suspense } from 'react'
 import { useAuth } from './context/AuthContext'
 import Navbar from './components/Navbar'
-import Login from './pages/Login'
-import Register from './pages/Register'
-import Posts from './pages/Posts'
-import PostDetail from './pages/PostDetail'
-import CreatePost from './pages/CreatePost'
-import Profile from './pages/Profile'
-import LandingPage from './pages/LandingPage'
+const Login = lazy(() => import('./pages/Login'))
+const Register = lazy(() => import('./pages/Register'))
+const Posts = lazy(() => import('./pages/Posts'))
+const PostDetail = lazy(() => import('./pages/PostDetail'))
+const CreatePost = lazy(() => import('./pages/CreatePost'))
+const Drafts = lazy(() => import('./pages/Drafts'))
+const Profile = lazy(() => import('./pages/Profile'))
+const LandingPage = lazy(() => import('./pages/LandingPage'))
 
 const ProtectedRoute = ({ children }) => {
-    const { token } = useAuth()
-    return token ? children : <Navigate to="/login" />
+    const { token, user } = useAuth()
+    return token && user ? children : <Navigate replace to="/login" />
 }
 
 function App() {
@@ -20,6 +22,7 @@ function App() {
     return (
         <>
             {!["/", "/login", "/register", "/posts/create"].includes(location.pathname) && <Navbar />}
+            <Suspense fallback={<main role="status" style={{ padding: 32, color: "#ddd" }}>Loading Folio…</main>}>
             <Routes>
                 <Route path="/" element={<LandingPage />} />
                 <Route path="/login" element={<Login />} />
@@ -27,6 +30,9 @@ function App() {
                 <Route path="/posts" element={<Posts />} />
                 <Route path="/posts/:id" element={<PostDetail />} />
                 <Route path="/profile/:username" element={<Profile />} />
+                <Route path="/posts/drafts" element={<ProtectedRoute><Drafts /></ProtectedRoute>} />
+                <Route path="/posts/drafts/:draftId" element={<ProtectedRoute><CreatePost /></ProtectedRoute>} />
+                <Route path="/posts/:id/edit" element={<ProtectedRoute><CreatePost /></ProtectedRoute>} />
                 <Route
                     path="/posts/create"
                     element={
@@ -35,7 +41,9 @@ function App() {
                         </ProtectedRoute>
                     }
                 />
+                <Route path="*" element={<Navigate replace to="/posts" />} />
             </Routes>
+            </Suspense>
         </>
     )
 }

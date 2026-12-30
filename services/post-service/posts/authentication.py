@@ -15,16 +15,17 @@ class NoDBJWTAuthentication(JWTAuthentication):
         if header is None:
             return None
         raw_token = self.get_raw_token(header)
-        try:
-            validated_token = self.get_validated_token(raw_token)
-        except Exception as e:
-            raise
+        if raw_token is None:
+            return None
+        validated_token = self.get_validated_token(raw_token)
         return self.get_user(validated_token), validated_token
 
     def get_user(self, validated_token):
         try:
             user_id = int(validated_token['user_id'])
-            username = validated_token.get('username', '')
+            username = validated_token['username']
+            if user_id <= 0 or not isinstance(username, str) or not username or len(username) > 50:
+                raise ValueError
             return SimpleUser(user_id, username)
-        except KeyError:
-            raise InvalidToken('No user_id in token')
+        except (KeyError, TypeError, ValueError, OverflowError):
+            raise InvalidToken('Invalid user identity in token')

@@ -1,4 +1,3 @@
-import React from "react";
 
 // A single broadsheet newspaper page used in the intro animation.
 // All visuals are CSS — no images, no emojis.

@@ -1,66 +1,80 @@
 import { useState, useEffect } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
-import { postAPI } from '../api/axios'
+import { postAPI, errorMessage } from '../api/axios'
 import { useAuth } from '../context/AuthContext'
 
 function Posts() {
-    const [posts, setPosts] = useState([])
-    const [loading, setLoading] = useState(true)
-    const { user } = useAuth()
+    const [feed, setFeed] = useState(null)
+    const [searchInput, setSearchInput] = useState('')
+    const [tagInput, setTagInput] = useState('')
+    const [query, setQuery] = useState({ search: '', tag: '', page: 1 })
+    const [revision, setRevision] = useState(0)
+    const [actionError, setActionError] = useState('')
+    const [busy, setBusy] = useState(null)
+    const { user, sessionId } = useAuth()
     const navigate = useNavigate()
     const [deleteConfirm, setDeleteConfirm] = useState(null)
+    const key = JSON.stringify([query, revision, sessionId])
+    const loading = feed?.key !== key
+    const error = loading ? '' : feed.error
+    const posts = loading ? [] : feed.data?.results || []
+    const count = loading ? null : feed.data?.count
 
-    useEffect(() => { fetchPosts() }, [])
+    useEffect(() => {
+        const controller = new AbortController()
+        postAPI.getPosts({ ...query, page_size: 20 }, controller.signal)
+            .then(({ data }) => { if (!controller.signal.aborted) setFeed({ key, data }) })
+            .catch(err => {
+                if (!controller.signal.aborted) setFeed({ key, error: errorMessage(err, 'Could not load the feed.') })
+            })
+        return () => controller.abort()
+    }, [key, query])
 
-    const fetchPosts = async () => {
-        try {
-            const response = await postAPI.getPosts()
-            setPosts(response.data)
-        } catch (err) {
-            console.error('Failed to load posts')
-        } finally {
-            setLoading(false)
-        }
-    }
-
-    const handleDelete = async (e, postId) => {
+    const handleDelete = (e, postId) => {
         e.preventDefault()
         e.stopPropagation()
         setDeleteConfirm(postId)
     }
 
     const confirmDelete = async () => {
+        setBusy(deleteConfirm)
+        setActionError('')
         try {
             await postAPI.deletePost(deleteConfirm)
-            setPosts(posts.filter(p => p.id !== deleteConfirm))
-            setDeleteConfirm(null)
+            if (posts.length === 1 && query.page > 1) setQuery(prev => ({ ...prev, page: prev.page - 1 }))
+            else setRevision(prev => prev + 1)
         } catch (err) {
-            alert('Failed to delete.')
+            setActionError(errorMessage(err, 'Failed to delete post.'))
+        } finally {
+            setBusy(null)
             setDeleteConfirm(null)
         }
     }
 
-    const handleLike = async (e, postId) => {
+    const handleLike = async (e, post) => {
         e.preventDefault()
         e.stopPropagation()
         if (!user) { navigate('/login'); return }
+        if (busy !== null) return
+        setBusy(post.id)
+        setActionError('')
         try {
-            const response = await postAPI.toggleLike(postId)
-            setPosts(posts.map(p =>
-                p.id === postId
-                    ? { ...p, likes_count: response.data.likes_count, is_liked: response.data.liked }
-                    : p
-            ))
+            const { data } = await postAPI.toggleLike(post.id, !post.is_liked)
+            setFeed(prev => prev?.key === key ? {
+                ...prev, data: { ...prev.data, results: prev.data.results.map(p =>
+                    p.id === post.id ? { ...p, likes_count: data.likes_count, is_liked: data.liked } : p
+                ) }
+            } : prev)
         } catch (err) {
-            console.error('Failed to toggle like')
-        }
+            setActionError(errorMessage(err, 'Failed to update like.'))
+        } finally { setBusy(null) }
     }
 
-    if (loading) return (
-        <div style={styles.loadingScreen}>
-            <p style={styles.loadingText}>Loading...</p>
-        </div>
-    )
+    const applyFilters = e => {
+        e.preventDefault()
+        setQuery({ search: searchInput.trim(), tag: tagInput.trim(), page: 1 })
+        setActionError('')
+    }
 
     return (
         <div style={styles.page}>
@@ -73,20 +87,29 @@ function Posts() {
                 <h1 style={styles.heroTitle}>Ideas worth reading</h1>
                 <p style={styles.heroSub}>Thoughtful writing from the Folio community</p>
                 {user && (
-                    <Link to="/posts/create" style={styles.heroBtn}>
-                        Start writing →
-                    </Link>
+                    <div className="folio-actions"><Link to="/posts/create" style={styles.heroBtn}>Start writing →</Link><Link to="/posts/drafts" style={styles.heroBtn}>My drafts</Link></div>
                 )}
             </div>
 
             {/* Feed */}
-            <div style={styles.layout}>
+            <div className="folio-feed-layout" style={styles.layout}>
                 <main style={styles.feed}>
-                    {posts.length === 0 ? (
+                    <form onSubmit={applyFilters} className="folio-filters">
+                        <label>Search posts<input value={searchInput} onChange={e => setSearchInput(e.target.value)} placeholder="Title or article text" /></label>
+                        <label>Tag<input value={tagInput} onChange={e => setTagInput(e.target.value)} placeholder="e.g. python" /></label>
+                        <button type="submit" style={styles.heroBtn}>Search</button>
+                        <button type="button" className="folio-link-button" onClick={() => {
+                            setSearchInput(''); setTagInput(''); setQuery({ search: '', tag: '', page: 1 })
+                        }}>Clear</button>
+                    </form>
+                    {actionError && <p className="folio-status-error" role="alert">{actionError}</p>}
+                    {loading ? <p style={styles.loadingText}>Loading posts…</p> : error ? (
+                        <div role="alert" style={styles.empty}><p>{error}</p><button style={styles.heroBtn} onClick={() => setRevision(prev => prev + 1)}>Retry</button></div>
+                    ) : posts.length === 0 ? (
                         <div style={styles.empty}>
                             <p style={styles.emptyTitle}>Nothing here yet</p>
-                            <p style={styles.emptySub}>Be the first to publish on Folio</p>
-                            {user && (
+                            <p style={styles.emptySub}>{query.search || query.tag ? "Try a different search or tag." : "Be the first to publish on Folio"}</p>
+                            {user && !query.search && !query.tag && (
                                 <Link to="/posts/create" style={styles.heroBtn}>
                                     Write the first post
                                 </Link>
@@ -96,10 +119,9 @@ function Posts() {
                         posts.map((post, index) => (
                             <article
                                 key={post.id}
-                                style={{ ...styles.card, ...(index === 0 ? styles.cardFirst : {}) }}
-                                onClick={() => navigate(`/posts/${post.id}`)}
+                                style={{ ...styles.card, ...(index === 0 && query.page === 1 ? styles.cardFirst : {}) }}
                             >
-                                {index === 0 && (
+                                {index === 0 && query.page === 1 && (
                                     <span style={styles.featuredBadge}>✦ FEATURED</span>
                                 )}
                                 <div style={styles.cardMeta}>
@@ -117,13 +139,15 @@ function Posts() {
                                         })}
                                     </span>
                                 </div>
-                                <h2 style={index === 0 ? styles.cardTitleLarge : styles.cardTitle}>
+                                <h2 style={index === 0 && query.page === 1 ? styles.cardTitleLarge : styles.cardTitle}>
                                     {post.title}
                                 </h2>
                                 <p style={styles.excerpt}>
-                                    {post.content.replace(/[#*`]/g, '').substring(0, 180)}
-                                    {post.content.length > 180 ? '...' : ''}
+                                    {post.excerpt}
                                 </p>
+                                {!!post.tags?.length && <div className="folio-tags">{post.tags.map(tag => (
+                                    <button key={tag} type="button" onClick={() => { setTagInput(tag); setQuery(prev => ({ ...prev, tag, page: 1 })) }}>{tag}</button>
+                                ))}</div>}
                                 <div style={styles.cardFooter}>
                                     <Link
                                         to={`/posts/${post.id}`}
@@ -134,14 +158,14 @@ function Posts() {
                                     </Link>
                                     <div style={styles.footerRight}>
                                         <button
-                                            onClick={(e) => handleLike(e, post.id)}
+                                            onClick={(e) => handleLike(e, post)} aria-pressed={post.is_liked} disabled={busy !== null}
                                             style={{ ...styles.likeBtn, ...(post.is_liked ? styles.likeBtnActive : {}) }}
                                         >
                                             {post.is_liked ? '♥' : '♡'} {post.likes_count || 0}
                                         </button>
                                         {user && user.id === post.author_id && (
                                             <button
-                                                onClick={(e) => handleDelete(e, post.id)}
+                                                onClick={(e) => handleDelete(e, post.id)} disabled={busy !== null}
                                                 style={styles.deleteBtn}
                                             >
                                                 Delete
@@ -152,6 +176,13 @@ function Posts() {
                             </article>
                         ))
                     )}
+                    {!loading && !error && count > 0 && (
+                        <nav aria-label="Feed pagination" className="folio-pagination">
+                            <button disabled={!feed.data.previous} onClick={() => setQuery(prev => ({ ...prev, page: prev.page - 1 }))}>Previous</button>
+                            <span>Page {query.page} of {Math.ceil(count / 20)} · {count} posts</span>
+                            <button disabled={!feed.data.next} onClick={() => setQuery(prev => ({ ...prev, page: prev.page + 1 }))}>Next</button>
+                        </nav>
+                    )}
                 </main>
 
                 {/* Sidebar */}
@@ -160,7 +191,7 @@ function Posts() {
                         <h3 style={styles.sideTitle}>About Folio</h3>
                         <p style={styles.sideText}>
                             A platform for developers and thinkers to share ideas.
-                            Built with Django microservices, React, and deployed on AWS.
+                            Built with Django microservices and React.
                         </p>
                         {user ? (
                             <Link to="/posts/create" style={styles.sideBtn}>Write a post →</Link>
@@ -172,8 +203,8 @@ function Posts() {
                     <div style={styles.sideCard}>
                         <h3 style={styles.sideTitle}>Stats</h3>
                         <div style={styles.statRow}>
-                            <span style={styles.statNum}>{posts.length}</span>
-                            <span style={styles.statLabel}>Posts published</span>
+                            <span style={styles.statNum}>{count ?? "—"}</span>
+                            <span style={styles.statLabel}>Matching posts</span>
                         </div>
                         <div style={styles.statRow}>
                             <span style={styles.statNum}>4</span>
@@ -194,7 +225,7 @@ function Posts() {
                         <p style={styles.modalText}>This action cannot be undone.</p>
                         <div style={styles.modalActions}>
                             <button onClick={() => setDeleteConfirm(null)} style={styles.cancelBtn}>Cancel</button>
-                            <button onClick={confirmDelete} style={styles.confirmBtn}>Delete</button>
+                            <button onClick={confirmDelete} disabled={busy !== null} style={styles.confirmBtn}>Delete</button>
                         </div>
                     </div>
                 </div>

@@ -1,14 +1,13 @@
-import React from "react";
 
 export const TickerStrip = () => {
   const items = [
     "LATEST",
-    "1,247 AUTHORS WRITING NOW",
+    "WRITING IN YOUR OWN VOICE",
     "NO AUTOCOMPLETE",
-    "NO AI GENERATION",
+    "NO AI-WRITTEN ARTICLES",
     "YOUR WORDS · YOUR VOICE",
     "ISSUE №0001",
-    "TRANSMITTED LIVE FROM THE DESK",
+    "NOTES FROM THE DESK",
     "FOLIO · THE OBSERVER",
     "READ LONGER · POST LESS",
     "THE SENTENCE IS THE PRODUCT",

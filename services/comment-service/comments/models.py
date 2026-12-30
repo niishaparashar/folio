@@ -10,6 +10,7 @@ class Comment(models.Model):
 
     class Meta:
         ordering = ['-created_at']
+        indexes = [models.Index(fields=['post_id', '-created_at'], name='comment_post_created_idx')]
 
     def __str__(self):
         return f'Comment by {self.author_username} on post {self.post_id}'

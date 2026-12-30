@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { useNavigate, Link } from 'react-router-dom'
-import { authAPI } from '../api/axios'
+import { authAPI, errorMessage } from '../api/axios'
 
 function Register() {
     const [email, setEmail] = useState('')
@@ -20,8 +20,7 @@ function Register() {
             await authAPI.register({ email, username, password })
             navigate('/login')
         } catch (err) {
-            const data = err.response?.data
-            setError(data ? Object.values(data).flat().join(' ') : 'Registration failed. Try again.')
+            setError(errorMessage(err, 'Registration failed. Try again.'))
         } finally {
             setLoading(false)
         }
@@ -44,13 +43,13 @@ function Register() {
                 <p style={styles.kicker}>NEW ACCOUNT · FIRST EDITION</p>
                 <h2 style={styles.title}>Start writing.</h2>
 
-                {error && <div style={styles.error}>{error}</div>}
+                {error && <div role="alert" style={styles.error}>{error}</div>}
 
                 <form onSubmit={handleSubmit} style={styles.form}>
                     <div style={styles.field}>
                         <label style={styles.label}>EMAIL</label>
                         <input
-                            type="email"
+                            type="email" aria-label="Email" autoComplete="email"
                             value={email}
                             onChange={(e) => setEmail(e.target.value)}
                             style={styles.input}
@@ -62,7 +61,7 @@ function Register() {
                     <div style={styles.field}>
                         <label style={styles.label}>USERNAME</label>
                         <input
-                            type="text"
+                            type="text" aria-label="Username" autoComplete="username"
                             value={username}
                             onChange={(e) => setUsername(e.target.value)}
                             style={styles.input}
@@ -75,7 +74,7 @@ function Register() {
                         <label style={styles.label}>PASSWORD</label>
                         <div style={{ position: 'relative' }}>
                             <input
-                                type={showPassword ? 'text' : 'password'}
+                                type={showPassword ? 'text' : 'password'} aria-label="Password" autoComplete="new-password" minLength={12} maxLength={128}
                                 value={password}
                                 onChange={(e) => setPassword(e.target.value)}
                                 style={{ ...styles.input, width: '100%', boxSizing: 'border-box', paddingRight: 44 }}

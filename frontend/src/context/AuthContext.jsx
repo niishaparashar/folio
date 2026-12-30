@@ -1,43 +1,26 @@
-import { createContext, useContext, useState, useEffect } from 'react'
+import { createContext, useContext, useSyncExternalStore } from 'react'
+import { endSession } from '../api/axios'
+import { getSession, startSession, subscribeSession, updateSessionUser } from '../api/session'
 
 const AuthContext = createContext(null)
 
-export const AuthProvider = ({ children }) => {
-    const [user, setUser] = useState(null)
-    const [token, setToken] = useState(localStorage.getItem('access_token'))
-    const [loading, setLoading] = useState(true)
-
-    useEffect(() => {
-        const storedUser = localStorage.getItem('user')
-        const storedToken = localStorage.getItem('access_token')
-        if (storedUser && storedToken) {
-            setUser(JSON.parse(storedUser))
-        }
-        setLoading(false)
-    }, [])
-
-    const login = (userData, accessToken, refreshToken) => {
-    setUser(userData)
-    setToken(accessToken)
-    localStorage.setItem('access_token', accessToken)
-    localStorage.setItem('user', JSON.stringify(userData))
-    if (refreshToken) localStorage.setItem('refresh_token', refreshToken)
-}
-
-const logout = () => {
-    setUser(null)
-    setToken(null)
-    localStorage.removeItem('access_token')
-    localStorage.removeItem('refresh_token')
-    localStorage.removeItem('token')
-    localStorage.removeItem('user')
-}
-
+export function AuthProvider({ children }) {
+    const session = useSyncExternalStore(subscribeSession, getSession)
     return (
-        <AuthContext.Provider value={{ user, token, login, logout, loading }}>
+        <AuthContext.Provider value={{
+            user: session?.user ?? null,
+            token: session?.access ?? null,
+            sessionId: session?.id ?? null,
+            login: startSession,
+            logout: endSession,
+            updateUser: updateSessionUser,
+            loading: false,
+        }}>
             {children}
         </AuthContext.Provider>
     )
 }
 
+// The hook intentionally resides alongside its provider.
+// eslint-disable-next-line react-refresh/only-export-components
 export const useAuth = () => useContext(AuthContext)

@@ -1,10 +1,14 @@
-import React, { useState } from "react";
+import { useState } from "react";
 import { motion } from "framer-motion";
-import axios from "axios";
+import { aiAPI } from "@/api/axios";
 
-const AI_URL = "http://localhost:8004";
+const MAX_LENGTH = 20000;
+const SAMPLE_TEXT = "I've been thinking about this for a while, and honestly, I don't think most people realize how much the way we consume information has changed. Back in 2015, if you wanted to know something, you'd read three different articles and form your own take. Now? You prompt a machine, skim the output, and hit publish. I'm guilty of it too. The thing is — the facts might be right. But the thought never happened. And that gap between information and thought is where everything interesting used to live.";
 
-const SAMPLE_TEXT = `I've been thinking about this for a while, and honestly, I don't think most people realize how much the way we consume information has changed. Back in 2015, if you wanted to know something, you'd read three different articles and form your own take. Now? You prompt a machine, skim the output, and hit publish. I'm guilty of it too. The thing is — the facts might be right. But the thought never happened. And that gap between information and thought is where everything interesting used to live.`;
+function formatMetric(metric) {
+  if (metric.value == null) return "More text needed";
+  return metric.unit === "%" ? `${metric.value}%` : `${metric.value} ${metric.unit}`;
+}
 
 export default function WritingAnalyzer() {
   const [text, setText] = useState("");
@@ -13,18 +17,23 @@ export default function WritingAnalyzer() {
   const [error, setError] = useState("");
 
   const analyze = async (content) => {
-    if (!content.trim() || content.trim().length < 50) {
-      setError("Paste at least 50 characters to analyze.");
+    setResult(null);
+    if (content.trim().length < 50) {
+      setError("Paste at least 50 characters of English prose.");
+      return;
+    }
+    if (content.length > MAX_LENGTH) {
+      setError("Use at most 20,000 characters.");
       return;
     }
     setLoading(true);
     setError("");
-    setResult(null);
     try {
-      const res = await axios.post(`${AI_URL}/api/ai/analyze-writing/`, { content });
+      const res = await aiAPI.analyzeWriting(content);
       setResult(res.data);
     } catch (e) {
-      setError("Analysis failed. Make sure the AI service is running.");
+      const detail = e.response?.data?.error || e.response?.data?.detail;
+      setError(typeof detail === "string" ? detail : "Analysis is temporarily unavailable. Please try again.");
     } finally {
       setLoading(false);
     }
@@ -44,350 +53,110 @@ export default function WritingAnalyzer() {
         transition={{ duration: 0.7, ease: [0.16, 1, 0.3, 1] }}
         style={s.inner}
       >
-        {/* Label */}
         <div style={s.eyebrow}>— TRY IT LIVE</div>
-
         <h2 style={s.title}>
-          Can you tell the difference?{" "}
-          <span style={s.titleAccent}>Neither can most readers.</span>
+          Discover your writing rhythm.{" "}
+          <span style={s.titleAccent}>Keep your own voice.</span>
         </h2>
-
         <p style={s.subtitle}>
-          Folio's writing analyzer measures burstiness, vocabulary diversity,
-          hedge phrases, and personal voice markers — the statistical fingerprints
-          that separate human thought from AI output. Paste anything below.
+          Explore sentence length, vocabulary diversity and personal voice in a passage of English prose.
+          These descriptive metrics help you reflect on style; they do not identify whether a person or an AI wrote something.
         </p>
-
-        {/* Input area */}
-        <div style={s.inputWrap}>
+        <form
+          style={s.inputWrap}
+          onSubmit={(event) => { event.preventDefault(); analyze(text); }}
+        >
+          <label htmlFor="folio-writing-sample" style={s.fieldLabel}>Your writing sample</label>
           <textarea
+            id="folio-writing-sample"
             value={text}
-            onChange={(e) => setText(e.target.value)}
-            placeholder="Paste any text here — a blog post, an article, something you wrote, something an AI wrote..."
+            maxLength={MAX_LENGTH}
+            onChange={(event) => { setText(event.target.value); setResult(null); setError(""); }}
+            placeholder="Paste a passage from an article, a blog post or your own draft…"
             style={s.textarea}
             rows={6}
+            disabled={loading}
           />
           <div style={s.inputFooter}>
-            <button onClick={useSample} style={s.sampleBtn}>
+            <button type="button" onClick={useSample} disabled={loading} style={s.sampleBtn}>
               Use sample text →
             </button>
-            <button
-              onClick={() => analyze(text)}
-              disabled={loading}
-              style={loading ? { ...s.analyzeBtn, opacity: 0.5 } : s.analyzeBtn}
-            >
+            <span style={s.stat}>{text.length.toLocaleString()} / 20,000</span>
+            <button type="submit" disabled={loading} style={loading ? { ...s.analyzeBtn, opacity: 0.5 } : s.analyzeBtn}>
               {loading ? "Analyzing..." : "Analyze writing"}
             </button>
           </div>
+        </form>
+        {error && <p role="alert" style={s.error}>{error}</p>}
+        <div aria-live="polite" aria-busy={loading}>
+          {result && (
+            <motion.div
+              initial={{ opacity: 0, y: 16 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ duration: 0.5 }}
+              style={s.results}
+            >
+              <div style={s.stats}>
+                <div style={s.scoreBlock}>
+                  <span style={s.scoreNum}>{result.word_count}</span>
+                  <span style={s.scoreLabel}>Words</span>
+                </div>
+                <div style={s.scoreBlock}>
+                  <span style={s.scoreNum}>{result.sentence_count}</span>
+                  <span style={s.scoreLabel}>Estimated sentences</span>
+                </div>
+              </div>
+              <dl style={s.metrics}>
+                {Object.values(result.metrics).map((metric) => (
+                  <div key={metric.label} style={s.metric}>
+                    <div style={s.metricHeader}>
+                      <dt style={s.metricLabel}>{metric.label}</dt>
+                      <dd style={s.metricValue}>{formatMetric(metric)}</dd>
+                    </div>
+                    <dd style={s.metricDesc}>{metric.description}</dd>
+                  </div>
+                ))}
+              </dl>
+              <h3 style={s.suggestionTitle}>Ideas to consider when revising</h3>
+              <ul style={s.suggestions}>
+                {result.suggestions.map((suggestion) => <li key={suggestion}>{suggestion}</li>)}
+              </ul>
+              <p style={s.disclaimer}>{result.disclaimer}</p>
+            </motion.div>
+          )}
         </div>
-
-        {error && <p style={s.error}>{error}</p>}
-
-        {/* Results */}
-        {result && (
-          <motion.div
-            initial={{ opacity: 0, y: 16 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.5 }}
-            style={s.results}
-          >
-            {/* Score row */}
-            <div style={s.scoreRow}>
-              <div style={s.scoreBlock}>
-                <span style={s.scoreNum}>{result.human_percent}%</span>
-                <span style={s.scoreLabel}>Human</span>
-              </div>
-              <div style={s.scoreDivider} />
-              <div style={s.scoreBlock}>
-                <span style={{ ...s.scoreNum, color: "rgba(255,255,255,0.3)" }}>
-                  {result.ai_percent}%
-                </span>
-                <span style={s.scoreLabel}>AI Pattern</span>
-              </div>
-              <div style={s.verdictWrap}>
-                <span style={{
-                  ...s.verdict,
-                  backgroundColor:
-                    result.verdict_color === "green" ? "rgba(74,222,128,0.15)" :
-                    result.verdict_color === "yellow" ? "rgba(250,204,21,0.15)" :
-                    result.verdict_color === "orange" ? "rgba(251,146,60,0.15)" :
-                    "rgba(248,113,113,0.15)",
-                  color:
-                    result.verdict_color === "green" ? "#4ade80" :
-                    result.verdict_color === "yellow" ? "#facc15" :
-                    result.verdict_color === "orange" ? "#fb923c" :
-                    "#f87171",
-                  border: `1px solid ${
-                    result.verdict_color === "green" ? "rgba(74,222,128,0.25)" :
-                    result.verdict_color === "yellow" ? "rgba(250,204,21,0.25)" :
-                    result.verdict_color === "orange" ? "rgba(251,146,60,0.25)" :
-                    "rgba(248,113,113,0.25)"
-                  }`,
-                }}>
-                  {result.verdict}
-                </span>
-              </div>
-            </div>
-
-            {/* Progress bar */}
-            <div style={s.barTrack}>
-              <motion.div
-                initial={{ width: 0 }}
-                animate={{ width: `${result.human_percent}%` }}
-                transition={{ duration: 1, ease: "easeOut" }}
-                style={s.barFill}
-              />
-            </div>
-
-            {/* Metrics */}
-            <div style={s.metrics}>
-              {Object.values(result.metrics).map((metric, i) => (
-                <motion.div
-                  key={metric.label}
-                  initial={{ opacity: 0, x: -8 }}
-                  animate={{ opacity: 1, x: 0 }}
-                  transition={{ delay: i * 0.06, duration: 0.4 }}
-                  style={s.metric}
-                >
-                  <div style={s.metricHeader}>
-                    <span style={s.metricLabel}>{metric.label}</span>
-                    <span style={s.metricScore}>{Math.round(metric.score * 100)}%</span>
-                  </div>
-                  <div style={s.metricTrack}>
-                    <motion.div
-                      initial={{ width: 0 }}
-                      animate={{ width: `${metric.score * 100}%` }}
-                      transition={{ delay: i * 0.06 + 0.2, duration: 0.6, ease: "easeOut" }}
-                      style={{
-                        ...s.metricFill,
-                        backgroundColor:
-                          metric.score > 0.6 ? "#4ade80" :
-                          metric.score > 0.4 ? "#facc15" : "#f87171",
-                      }}
-                    />
-                  </div>
-                  <span style={s.metricDesc}>{metric.description}</span>
-                </motion.div>
-              ))}
-            </div>
-
-            {/* Stats + disclaimer */}
-            <div style={s.footer}>
-              <span style={s.stat}>{result.word_count} words</span>
-              <span style={s.stat}>{result.sentence_count} sentences</span>
-              <span style={{ ...s.stat, marginLeft: "auto", fontStyle: "italic" }}>
-                Statistical analysis only — not a definitive AI detector.
-              </span>
-            </div>
-          </motion.div>
-        )}
       </motion.div>
     </section>
   );
 }
 
 const s = {
-  section: {
-    padding: "140px 8vw",
-    borderTop: "1px solid rgba(255,255,255,0.06)",
-  },
-  inner: {
-    maxWidth: 820,
-    margin: "0 auto",
-  },
-  eyebrow: {
-    fontFamily: "monospace",
-    fontSize: 11,
-    letterSpacing: "0.32em",
-    color: "rgba(255,255,255,0.25)",
-    marginBottom: 48,
-  },
-  title: {
-    fontFamily: "Lora, serif",
-    fontSize: "clamp(28px, 3.5vw, 52px)",
-    fontWeight: 600,
-    color: "#fff",
-    lineHeight: 1.12,
-    letterSpacing: "-0.02em",
-    marginBottom: 20,
-  },
-  titleAccent: {
-    fontStyle: "italic",
-    color: "rgba(255,255,255,0.4)",
-  },
-  subtitle: {
-    fontSize: 15,
-    color: "rgba(255,255,255,0.35)",
-    lineHeight: 1.75,
-    maxWidth: 580,
-    marginBottom: 48,
-    fontWeight: 300,
-  },
-  inputWrap: {
-    border: "1px solid rgba(255,255,255,0.1)",
-    borderRadius: 4,
-    overflow: "hidden",
-    marginBottom: 16,
-  },
-  textarea: {
-    width: "100%",
-    padding: "20px 24px",
-    backgroundColor: "rgba(255,255,255,0.03)",
-    border: "none",
-    outline: "none",
-    color: "rgba(255,255,255,0.7)",
-    fontSize: 14,
-    lineHeight: 1.75,
-    fontFamily: "DM Sans, sans-serif",
-    resize: "vertical",
-    boxSizing: "border-box",
-  },
-  inputFooter: {
-    display: "flex",
-    justifyContent: "space-between",
-    alignItems: "center",
-    padding: "12px 20px",
-    borderTop: "1px solid rgba(255,255,255,0.06)",
-    backgroundColor: "rgba(255,255,255,0.02)",
-  },
-  sampleBtn: {
-    background: "none",
-    border: "none",
-    color: "rgba(255,255,255,0.3)",
-    fontSize: 12,
-    cursor: "pointer",
-    fontFamily: "monospace",
-    letterSpacing: "0.05em",
-    padding: 0,
-  },
-  analyzeBtn: {
-    backgroundColor: "#fff",
-    color: "#080808",
-    border: "none",
-    borderRadius: 999,
-    padding: "9px 22px",
-    fontSize: 13,
-    fontWeight: 600,
-    cursor: "pointer",
-    fontFamily: "DM Sans, sans-serif",
-  },
-  error: {
-    fontSize: 12,
-    color: "#f87171",
-    fontFamily: "monospace",
-    marginBottom: 16,
-  },
-  results: {
-    marginTop: 32,
-    padding: "28px 32px",
-    backgroundColor: "rgba(255,255,255,0.03)",
-    border: "1px solid rgba(255,255,255,0.08)",
-    borderRadius: 4,
-  },
-  scoreRow: {
-    display: "flex",
-    alignItems: "center",
-    gap: 24,
-    marginBottom: 20,
-    flexWrap: "wrap",
-  },
-  scoreBlock: {
-    display: "flex",
-    flexDirection: "column",
-    alignItems: "center",
-    gap: 4,
-  },
-  scoreNum: {
-    fontFamily: "Lora, serif",
-    fontSize: 36,
-    fontWeight: 700,
-    color: "#fff",
-    lineHeight: 1,
-  },
-  scoreLabel: {
-    fontSize: 9,
-    color: "rgba(255,255,255,0.25)",
-    textTransform: "uppercase",
-    letterSpacing: "0.15em",
-    fontFamily: "monospace",
-  },
-  scoreDivider: {
-    width: 1,
-    height: 44,
-    backgroundColor: "rgba(255,255,255,0.08)",
-  },
-  verdictWrap: { marginLeft: "auto" },
-  verdict: {
-    fontSize: 11,
-    fontWeight: 600,
-    padding: "5px 14px",
-    borderRadius: 999,
-    fontFamily: "monospace",
-    letterSpacing: "0.08em",
-  },
-  barTrack: {
-    height: 3,
-    backgroundColor: "rgba(255,255,255,0.06)",
-    borderRadius: 2,
-    marginBottom: 28,
-    overflow: "hidden",
-  },
-  barFill: {
-    height: "100%",
-    backgroundColor: "#4ade80",
-    borderRadius: 2,
-  },
-  metrics: {
-    display: "flex",
-    flexDirection: "column",
-    gap: 14,
-    marginBottom: 20,
-  },
-  metric: {
-    display: "flex",
-    flexDirection: "column",
-    gap: 4,
-  },
-  metricHeader: {
-    display: "flex",
-    justifyContent: "space-between",
-    alignItems: "center",
-  },
-  metricLabel: {
-    fontSize: 12,
-    color: "rgba(255,255,255,0.45)",
-    fontWeight: 500,
-  },
-  metricScore: {
-    fontSize: 11,
-    color: "rgba(255,255,255,0.2)",
-    fontFamily: "monospace",
-  },
-  metricTrack: {
-    height: 3,
-    backgroundColor: "rgba(255,255,255,0.06)",
-    borderRadius: 2,
-    overflow: "hidden",
-  },
-  metricFill: {
-    height: "100%",
-    borderRadius: 2,
-  },
-  metricDesc: {
-    fontSize: 11,
-    color: "rgba(255,255,255,0.2)",
-  },
-  footer: {
-    display: "flex",
-    gap: 16,
-    paddingTop: 16,
-    borderTop: "1px solid rgba(255,255,255,0.06)",
-    alignItems: "center",
-    flexWrap: "wrap",
-  },
-  stat: {
-    fontSize: 11,
-    color: "rgba(255,255,255,0.2)",
-    fontFamily: "monospace",
-  },
-}
+  section: { padding: "100px 8vw", borderTop: "1px solid rgba(255,255,255,0.06)" },
+  inner: { maxWidth: 820, margin: "0 auto" },
+  eyebrow: { fontFamily: "monospace", fontSize: 11, letterSpacing: "0.32em", color: "rgba(255,255,255,0.6)", marginBottom: 32 },
+  title: { fontFamily: "Lora, serif", fontSize: "clamp(28px, 3.5vw, 52px)", fontWeight: 600, color: "#fff", lineHeight: 1.12, letterSpacing: "-0.02em", marginBottom: 20 },
+  titleAccent: { fontStyle: "italic", color: "rgba(255,255,255,0.68)" },
+  subtitle: { fontSize: 15, color: "rgba(255,255,255,0.72)", lineHeight: 1.75, maxWidth: 650, marginBottom: 32, fontWeight: 400 },
+  inputWrap: { border: "1px solid rgba(255,255,255,0.2)", borderRadius: 4, overflow: "hidden", marginBottom: 16 },
+  fieldLabel: { display: "block", padding: "16px 20px 4px", fontSize: 13, color: "rgba(255,255,255,0.75)" },
+  textarea: { width: "100%", padding: "16px 20px", backgroundColor: "rgba(255,255,255,0.03)", border: "none", color: "rgba(255,255,255,0.86)", fontSize: 14, lineHeight: 1.75, fontFamily: "DM Sans, sans-serif", resize: "vertical", boxSizing: "border-box" },
+  inputFooter: { display: "flex", flexWrap: "wrap", gap: 12, justifyContent: "space-between", alignItems: "center", padding: "12px 20px", borderTop: "1px solid rgba(255,255,255,0.12)", backgroundColor: "rgba(255,255,255,0.02)" },
+  sampleBtn: { background: "none", border: "none", color: "rgba(255,255,255,0.7)", fontSize: 12, cursor: "pointer", fontFamily: "monospace", letterSpacing: "0.05em", padding: 0 },
+  analyzeBtn: { backgroundColor: "#fff", color: "#080808", border: "none", borderRadius: 999, padding: "9px 22px", fontSize: 13, fontWeight: 600, cursor: "pointer", fontFamily: "DM Sans, sans-serif" },
+  error: { fontSize: 14, color: "#fca5a5", marginBottom: 16 },
+  results: { marginTop: 32, padding: "clamp(16px, 4vw, 32px)", backgroundColor: "rgba(255,255,255,0.03)", border: "1px solid rgba(255,255,255,0.12)", borderRadius: 4 },
+  stats: { display: "flex", alignItems: "center", gap: 28, marginBottom: 24, flexWrap: "wrap" },
+  scoreBlock: { display: "flex", flexDirection: "column", gap: 4 },
+  scoreNum: { fontFamily: "Lora, serif", fontSize: 36, fontWeight: 700, color: "#fff", lineHeight: 1 },
+  scoreLabel: { fontSize: 11, color: "rgba(255,255,255,0.7)", textTransform: "uppercase", letterSpacing: "0.1em", fontFamily: "monospace" },
+  metrics: { display: "flex", flexDirection: "column", gap: 14, marginBottom: 24 },
+  metric: { display: "flex", flexDirection: "column", gap: 6, borderTop: "1px solid rgba(255,255,255,0.1)", paddingTop: 12 },
+  metricHeader: { display: "flex", flexWrap: "wrap", gap: 8, justifyContent: "space-between", alignItems: "center" },
+  metricLabel: { fontSize: 14, color: "rgba(255,255,255,0.9)", fontWeight: 500 },
+  metricValue: { fontSize: 14, color: "rgba(255,255,255,0.9)", fontFamily: "monospace", margin: 0 },
+  metricDesc: { fontSize: 13, color: "rgba(255,255,255,0.67)", margin: 0 },
+  stat: { fontSize: 11, color: "rgba(255,255,255,0.66)", fontFamily: "monospace" },
+  suggestionTitle: { fontSize: 15, color: "#fff", marginBottom: 8 },
+  suggestions: { color: "rgba(255,255,255,0.8)", paddingLeft: 20, lineHeight: 1.65, fontSize: 14 },
+  disclaimer: { fontSize: 12, lineHeight: 1.6, color: "rgba(255,255,255,0.7)", borderTop: "1px solid rgba(255,255,255,0.1)", marginTop: 20, paddingTop: 16 },
+};

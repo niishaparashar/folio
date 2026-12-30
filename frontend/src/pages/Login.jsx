@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { useNavigate, Link } from 'react-router-dom'
-import { authAPI } from '../api/axios'
+import { authAPI, errorMessage } from '../api/axios'
 import { useAuth } from '../context/AuthContext'
 
 function Login() {
@@ -22,7 +22,7 @@ function Login() {
             login(response.data.user, response.data.tokens.access, response.data.tokens.refresh)
             navigate('/posts')
         } catch (err) {
-            setError(err.response?.data?.detail || 'Login failed. Check your credentials.')
+            setError(errorMessage(err, 'Login failed. Check your credentials or try again.'))
         } finally {
             setLoading(false)
         }
@@ -45,13 +45,13 @@ function Login() {
                 <p style={styles.kicker}>SIGN IN · READER ACCESS</p>
                 <h2 style={styles.title}>Welcome back.</h2>
 
-                {error && <div style={styles.error}>{error}</div>}
+                {error && <div role="alert" style={styles.error}>{error}</div>}
 
                 <form onSubmit={handleSubmit} style={styles.form}>
                     <div style={styles.field}>
                         <label style={styles.label}>EMAIL</label>
                         <input
-                            type="email"
+                            type="email" aria-label="Email" autoComplete="email"
                             value={email}
                             onChange={(e) => setEmail(e.target.value)}
                             style={styles.input}
@@ -64,7 +64,7 @@ function Login() {
                         <label style={styles.label}>PASSWORD</label>
                         <div style={{ position: 'relative' }}>
                             <input
-                                type={showPassword ? 'text' : 'password'}
+                                type={showPassword ? 'text' : 'password'} aria-label="Password" autoComplete="current-password"
                                 value={password}
                                 onChange={(e) => setPassword(e.target.value)}
                                 style={{ ...styles.input, width: '100%', boxSizing: 'border-box', paddingRight: 44 }}

@@ -1,4 +1,4 @@
-import React, { useRef } from "react";
+import { useRef } from "react";
 import { motion, useScroll, useTransform } from "framer-motion";
 import Newspaper from "./Newspaper";
 
@@ -185,7 +185,7 @@ const ScrollPaperRoll = ({ sectionRef }) => {
   );
 };
 
-export const IntroAnimation = ({ onDone, runKey = 0 }) => {
+export const IntroAnimation = ({ onDone }) => {
   const sectionRef = useRef(null);
 
   return (
