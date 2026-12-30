@@ -13,7 +13,7 @@ async function oauthRequest(path, body) {
                 : await authAPI.oauthStart(path.split('/')[0], body)
         return response.data
     } catch (error) {
-        throw new Error(errorMessage(error, 'Could not complete Folio authorization. Please try again.'))
+        throw new Error(errorMessage(error, 'Could not complete Folio authorization. Please try again.'), { cause: error })
     }
 }
 

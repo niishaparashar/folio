@@ -3,7 +3,7 @@ from datetime import timedelta
 from unittest.mock import patch
 
 from django.core.cache import cache
-from django.db import close_old_connections, connection
+from django.db import close_old_connections, connection, connections
 from django.test import TestCase, TransactionTestCase, override_settings
 from django.utils import timezone
 from rest_framework.test import APIClient
@@ -174,7 +174,8 @@ class EmailOTPConcurrencyTests(TransactionTestCase):
                 close_old_connections()
                 return operation(APIClient())
             finally:
-                close_old_connections()
+                # Worker-local persistent connections must actually close before Django drops the disposable DB.
+                connections.close_all()
         with ThreadPoolExecutor(max_workers=2) as pool:
             return list(pool.map(lambda _: worker(), range(2)))
 

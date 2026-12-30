@@ -20,8 +20,11 @@ for (const provider of ['google', 'github']) {
             expect(route.request().postDataJSON()).toEqual({ mode: 'login' })
             await route.fulfill({ json: { authorization_url: endpoint + '?state=fake' } })
         })
+        // A separate browser navigation from the simulated consent screen is
+        // intentional: Playwright does not intercept every hop in a redirect chain.
         await page.route(endpoint + '**', route => route.fulfill({
-            status: 302, headers: { location: 'http://127.0.0.1:5173/api/auth/oauth/' + provider + '/callback/?state=fake&code=mock' },
+            status: 200, contentType: 'text/html',
+            body: '<a href="http://127.0.0.1:5173/api/auth/oauth/' + provider + '/callback/?state=fake&amp;code=mock">Authorize Folio</a>',
         }))
         await page.route('**/api/auth/oauth/' + provider + '/callback/**', route => route.fulfill({
             status: 302, headers: { location: '/oauth/complete?result=ready' },
@@ -36,6 +39,7 @@ for (const provider of ['google', 'github']) {
         await page.route('**/api/auth/notifications/', route => route.fulfill({ json: { unread_count: 0, notifications: [] } }))
         await page.goto('/login')
         await page.getByRole('button', { name: new RegExp('Continue with ' + provider, 'i') }).click()
+        await page.getByRole('link', { name: 'Authorize Folio' }).click()
         await expect(page).toHaveURL(/\/oauth\/complete\?result=ready$/)
         await page.getByRole('button', { name: 'Complete authorization' }).click()
         await page.getByLabel('Public username').fill('mock_reader')
