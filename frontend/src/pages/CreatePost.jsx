@@ -43,6 +43,7 @@ function Editor({ userId, sessionId, postId, routeDraftId }) {
     const [aiContent, setAiContent] = useState('')
     const [aiTitle, setAiTitle] = useState('')
     const [aiDisclaimer, setAiDisclaimer] = useState('')
+    const [aiGeneration, setAiGeneration] = useState('model')
     const [showAiPanel, setShowAiPanel] = useState(false)
     const [sources, setSources] = useState(null)
     const [sourcesLoading, setSourcesLoading] = useState(false)
@@ -164,6 +165,7 @@ function Editor({ userId, sessionId, postId, routeDraftId }) {
             if (response.data.content) {
                 setAiContent(response.data.content)
                 setAiTitle(trimmed)
+                setAiGeneration(response.data.generation || 'model')
                 setShowAiPanel(true)
                 setAiDisclaimer(response.data.disclaimer || 'Model-generated notes are unverified. Check independent sources.')
             } else {
@@ -345,7 +347,7 @@ function Editor({ userId, sessionId, postId, routeDraftId }) {
                     {showAiPanel && !aiLoading && (
                         <div style={styles.aiResult}>
                             <div style={styles.aiResultHeader}>
-                                <span style={styles.aiResultTitle}>UNVERIFIED NOTES · {aiTitle.toUpperCase()}</span>
+                                <span style={styles.aiResultTitle}>{aiGeneration === 'template' ? 'FOLIO CHECKLIST' : aiGeneration === 'mixed' ? 'AI NOTES + FOLIO CHECKLIST' : 'UNVERIFIED NOTES'} · {aiTitle.toUpperCase()}</span>
                                 <button onClick={() => setShowAiPanel(false)} style={styles.closeBtn}>✕</button>
                             </div>
                             <div style={styles.aiResultBody}>

@@ -105,7 +105,9 @@ class AiEndpointTests(SimpleTestCase):
         self.assertIn("No web retrieval", payload["disclaimer"])
         self.assertIn("### Background questions", payload["content"])
         self.assertIn("What evidence should", payload["content"])
-        self.assertEqual(create.call_args.kwargs["response_format"], {"type": "json_object"})
+        self.assertEqual(create.call_args.kwargs["response_format"]["type"], "json_schema")
+        self.assertTrue(create.call_args.kwargs["response_format"]["json_schema"]["strict"])
+        self.assertEqual(payload["generation"], "model")
         self.assertEqual(create.call_args.kwargs["model"], "openai/gpt-oss-20b")
         self.assertEqual(create.call_args.kwargs["reasoning_effort"], "low")
         self.assertIn("Never write a blog draft", create.call_args.kwargs["messages"][0]["content"])
@@ -149,12 +151,59 @@ class AiEndpointTests(SimpleTestCase):
         fake = dict(RESEARCH, background_questions=["What can https://invented.example prove?"])
         create.return_value = SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(content=json.dumps(fake)))])
         response = self.client.post("/api/ai/generate-blog/", {"topic": "Urban trees"}, format="json")
-        self.assertEqual(response.status_code, 502)
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()["generation"], "mixed")
+        self.assertIn("local research checklist", response.json()["disclaimer"])
         self.assertNotIn("invented", response.content.decode())
         create.side_effect = RuntimeError("PROVIDER_SECRET")
         response = self.client.post("/api/ai/generate-blog/", {"topic": "Urban trees"}, format="json")
         self.assertEqual(response.status_code, 502)
         self.assertNotIn("PROVIDER_SECRET", response.content.decode())
+
+    @patch("ai_app.views.Groq")
+    @patch.dict(os.environ, {"GROQ_API_KEY": "disposable-test", "GROQ_MODEL": ""})
+    def test_research_normalizes_format_variations_without_discarding_good_questions(self, groq):
+        self.authenticate()
+        create = groq.return_value.chat.completions.create
+        raw = json.dumps({
+            "background_questions": ["1. **What changed in cryptography (2024)?**", "What background matters."],
+            "angles_to_explore": ["How do alternatives compare\n in practice?", "What can https://invented.example prove?"],
+            "fact_check_questions": ["Which sources establish the timeline"],
+            "unexpected": "ignored",
+        })
+        create.return_value = SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(content=raw))])
+        result = self.client.post("/api/ai/generate-blog/", {"topic": "quantum encryption shift"}, format="json")
+        self.assertEqual(result.status_code, 200)
+        self.assertEqual(result.json()["generation"], "model")
+        self.assertIn("What changed in cryptography (2024)?", result.json()["content"])
+        self.assertIn("What background matters?", result.json()["content"])
+        self.assertIn("How do alternatives compare in practice?", result.json()["content"])
+        self.assertNotIn("invented.example", result.json()["content"])
+        self.assertEqual(create.call_count, 1)
+
+    @patch("ai_app.views.Groq")
+    @patch.dict(os.environ, {"GROQ_API_KEY": "disposable-test"})
+    def test_research_malformed_model_completion_returns_disclosed_checklist(self, groq):
+        self.authenticate()
+        create = groq.return_value.chat.completions.create
+        for raw in (None, "{truncated", "not json", json.dumps({"background_questions": []})):
+            create.return_value = SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(content=raw))])
+            response = self.client.post("/api/ai/generate-blog/", {"topic": "Urban trees"}, format="json")
+            self.assertEqual(response.status_code, 200)
+            self.assertEqual(response.json()["generation"], "template")
+            self.assertIn("not AI-generated research", response.json()["disclaimer"])
+            self.assertIn("### Background questions", response.json()["content"])
+        self.assertEqual(create.call_count, 4)
+
+    @patch("ai_app.views.Groq")
+    @patch.dict(os.environ, {"GROQ_API_KEY": "disposable-test", "GROQ_MODEL": "custom-model"})
+    def test_research_custom_model_keeps_json_object_compatibility(self, groq):
+        self.authenticate()
+        create = groq.return_value.chat.completions.create
+        create.return_value = SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(content=json.dumps(RESEARCH)))])
+        response = self.client.post("/api/ai/generate-blog/", {"topic": "Urban trees"}, format="json")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(create.call_args.kwargs["response_format"], {"type": "json_object"})
 
     @patch("ai_app.views.Groq")
     @patch.dict(os.environ, {"GROQ_API_KEY": "disposable-test"})
