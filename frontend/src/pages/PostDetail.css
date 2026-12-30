@@ -1,7 +1,7 @@
 /* Keep the article's existing Back action in reach, without changing navigation. */
 .folio-post-detail-back {
     position: sticky;
-    top: 68px;
+    top: calc(var(--folio-navbar-height, 60px) + 8px);
     z-index: 3;
     background: #111111;
     padding: 7px 0 11px;
@@ -33,7 +33,7 @@
    occupies its own space just below the site navigation. */
 @media (min-width: 1024px) {
     .folio-post-detail-back {
-        top: 76px;
+        top: calc(var(--folio-navbar-height, 60px) + 16px);
         width: fit-content;
         padding: 0;
         background: transparent;
@@ -65,6 +65,3 @@
 .folio-post-detail .folio-markdown hr { border: 0; border-top: 1px solid #3c3935; margin: 2em 0; }
 .folio-post-detail .folio-link-button { min-height: 42px; display: inline-flex; align-items: center; border-color: #645f56; color: #e7e0d5; font-size: 13px; }
 .folio-post-detail textarea::placeholder { color: #aaa398; }
-@media (max-width: 360px) {
-    .folio-post-detail-back { top: 108px; }
-}
