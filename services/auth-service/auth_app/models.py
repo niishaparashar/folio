@@ -80,3 +80,60 @@ class Avatar(models.Model):
     )
     image = models.BinaryField(editable=False)
     updated_at = models.DateTimeField(auto_now=True)
+
+
+class EmailOTPChallenge(models.Model):
+    """One purpose-bound email challenge. No plaintext codes or email addresses."""
+
+    id = models.UUIDField(primary_key=True, editable=False)
+    purpose = models.CharField(max_length=12)
+    email_digest = models.CharField(max_length=64)
+    code_digest = models.CharField(max_length=64, editable=False)
+    eligible = models.BooleanField(default=False)
+    user = models.ForeignKey(User, null=True, blank=True, on_delete=models.CASCADE)
+    created_at = models.DateTimeField(auto_now_add=True)
+    expires_at = models.DateTimeField(db_index=True)
+    attempts_remaining = models.PositiveSmallIntegerField(default=5)
+    consumed_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        indexes = [
+            models.Index(fields=['purpose', 'email_digest'], name='otp_email_purpose_idx'),
+        ]
+
+
+class EmailOTPRate(models.Model):
+    """Persistent rate buckets, locked transactionally across workers."""
+
+    key = models.CharField(max_length=64, primary_key=True)
+    started_at = models.DateTimeField(db_index=True)
+    count = models.PositiveIntegerField(default=0)
+    last_at = models.DateTimeField(null=True, blank=True)
+
+
+class OAuthIdentity(models.Model):
+    """Stable provider subjects, never email addresses, identify linked accounts."""
+    user = models.ForeignKey(User, on_delete=models.CASCADE, related_name='oauth_identities')
+    provider = models.CharField(max_length=12)
+    subject = models.CharField(max_length=255)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=['provider', 'subject'], name='oauth_unique_subject'),
+            models.UniqueConstraint(fields=['user', 'provider'], name='oauth_one_per_provider'),
+        ]
+
+
+class OAuthAttempt(models.Model):
+    """A short-lived, single-browser authorization attempt and one-use handoff."""
+    browser_digest = models.CharField(max_length=64, primary_key=True)
+    state_digest = models.CharField(max_length=64, unique=True)
+    provider = models.CharField(max_length=12)
+    stage = models.CharField(max_length=12, default='started')
+    verifier = models.CharField(max_length=128)
+    nonce = models.CharField(max_length=128)
+    link_user = models.ForeignKey(User, on_delete=models.CASCADE, null=True, blank=True)
+    subject = models.CharField(max_length=255, blank=True, default='')
+    email = models.EmailField(blank=True, default='')
+    expires_at = models.DateTimeField(db_index=True)

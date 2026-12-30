@@ -39,14 +39,15 @@ class LockedTokenRefreshSerializer(TokenRefreshSerializer):
         try:
             with transaction.atomic():
                 refresh = RefreshToken(attrs['refresh'])
+                user_id = refresh[api_settings.USER_ID_CLAIM]
+                # Also serialize rotation with a password reset revoking all refresh tokens.
+                if User.objects.select_for_update().filter(pk=user_id, is_active=True).first() is None:
+                    raise InvalidToken('No active account found for this token.')
                 # Serialize concurrent uses of this token. outstand also covers
                 # tokens issued before the blacklist app was first enabled.
                 token, _ = refresh.outstand()
                 OutstandingToken.objects.select_for_update().get(pk=token.pk)
                 refresh.check_blacklist()
-                user_id = refresh[api_settings.USER_ID_CLAIM]
-                if not User.objects.filter(pk=user_id, is_active=True).exists():
-                    raise InvalidToken('No active account found for this token.')
                 # Standard SimpleJWT validation and rotation/blacklisting.
                 return super().validate(attrs)
         except (KeyError, ValueError, TypeError, User.DoesNotExist) as exc:

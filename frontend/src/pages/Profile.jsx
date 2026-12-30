@@ -5,6 +5,7 @@ import { useAuth } from '../context/AuthContext'
 import PostPreview from '../components/PostPreview'
 import { getSession } from '../api/session'
 import BackButton from '../components/BackButton'
+import OAuthOptions from '../components/OAuthOptions'
 import './ProfileAuth.css'
 
 function Profile() {
@@ -234,6 +235,7 @@ function ProfileContent({ username }) {
                                         <Link to="/login" style={styles.followBtn}>Follow</Link>
                                     )}
                                 </div>
+                                {isOwnProfile && <OAuthOptions linkMode />}
                             </div>
 
                             <div className="folio-profile-photo">

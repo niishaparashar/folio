@@ -65,9 +65,9 @@ class LoginSerializer(serializers.Serializer):
     def validate(self, data):
         email = data['email']
         # Preserve login support for existing accounts with mixed-case addresses.
-        exact = User.objects.filter(email=email).values_list('email', flat=True).first()
+        exact = User.objects.select_for_update().filter(email=email).values_list('email', flat=True).first()
         if not exact:
-            matches = list(User.objects.filter(email__iexact=email).values_list('email', flat=True)[:2])
+            matches = list(User.objects.select_for_update().filter(email__iexact=email).order_by('pk').values_list('email', flat=True)[:2])
             exact = matches[0] if len(matches) == 1 else email
         user = authenticate(username=exact, password=data['password'])
         if not user or not user.is_active:

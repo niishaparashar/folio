@@ -1,0 +1,67 @@
+.folio-otp-section {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    color: #c4bfb6;
+    font-size: 14px;
+    line-height: 1.5;
+}
+.folio-otp-section button {
+    min-height: 42px;
+    border: 1px solid #645f56;
+    border-radius: 3px;
+    color: #e7e0d5;
+    background: transparent;
+    padding: 8px 14px;
+    font-family: 'DM Sans', sans-serif;
+    font-size: 13px;
+    cursor: pointer;
+}
+.folio-otp-section button:disabled {
+    opacity: .6;
+    cursor: not-allowed;
+}
+.folio-otp-link {
+    color: #e7e0d5;
+    text-decoration: underline;
+    background: none;
+    border: 0;
+    padding: 8px 0;
+    align-self: flex-start;
+    font: inherit;
+    cursor: pointer;
+}
+.folio-otp-section label {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    color: #d1c9be;
+    font-size: 13px;
+}
+.folio-otp-section input {
+    min-height: 42px;
+    width: 100%;
+    background: #1b1918;
+    color: #f2ece3;
+    border: 1px solid #645f56;
+    border-radius: 3px;
+    padding: 8px 12px;
+    font-family: 'DM Sans', sans-serif;
+    font-size: 15px;
+    box-sizing: border-box;
+}
+.folio-otp-section .folio-otp-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+}
+.folio-otp-section .folio-otp-error {
+    color: #f6a6a6;
+    overflow-wrap: anywhere;
+}
+.folio-otp-section .folio-otp-submit {
+    background: #f0e9df;
+    color: #1a1816;
+    border-color: #f0e9df;
+    font-weight: 600;
+}

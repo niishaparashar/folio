@@ -50,12 +50,22 @@ services:
       <<: *backend-env
       SECRET_KEY: ${AUTH_SECRET_KEY:?Run python scripts/init_env.py first}
       INTERNAL_SERVICE_KEY: ${INTERNAL_SERVICE_KEY:?Run python scripts/init_env.py first}
+      BREVO_API_KEY: ${BREVO_API_KEY:-}
+      BREVO_SENDER_EMAIL: ${BREVO_SENDER_EMAIL:-}
+      BREVO_SENDER_NAME: ${BREVO_SENDER_NAME:-Folio}
+      FOLIO_EMAIL_OTP_SECRET: ${FOLIO_EMAIL_OTP_SECRET:-}
+      FOLIO_REQUIRE_EMAIL_VERIFICATION: ${FOLIO_REQUIRE_EMAIL_VERIFICATION:-True}
+      FOLIO_OAUTH_ORIGIN: ${FOLIO_OAUTH_ORIGIN:-http://localhost:5173}
+      GOOGLE_OAUTH_CLIENT_ID: ${GOOGLE_OAUTH_CLIENT_ID:-}
+      GOOGLE_OAUTH_CLIENT_SECRET: ${GOOGLE_OAUTH_CLIENT_SECRET:-}
+      GITHUB_OAUTH_CLIENT_ID: ${GITHUB_OAUTH_CLIENT_ID:-}
+      GITHUB_OAUTH_CLIENT_SECRET: ${GITHUB_OAUTH_CLIENT_SECRET:-}
     depends_on:
       db:
         condition: service_healthy
       cache:
         condition: service_healthy
-    command: ["sh", "-c", "python manage.py migrate --noinput && exec gunicorn core.wsgi:application --bind 0.0.0.0:8001 --workers 1 --threads 4 --timeout 45 --access-logfile - --error-logfile -"]
+    command: ["sh", "-c", "python manage.py migrate --noinput && exec gunicorn core.wsgi:application --bind 0.0.0.0:8001 --workers 1 --threads 4 --timeout 45 --access-logfile - --access-logformat '%(h)s %(m)s %(U)s %(s)s %(b)s' --error-logfile -"]
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8001/healthz/', timeout=3)"]
       interval: 5s

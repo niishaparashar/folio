@@ -145,3 +145,15 @@ AUTH_PASSWORD_VALIDATORS = [
     {"NAME": "django.contrib.auth.password_validation.CommonPasswordValidator"},
     {"NAME": "django.contrib.auth.password_validation.NumericPasswordValidator"},
 ]
+
+
+# Registration verification is required by default, including local Compose.
+# Only explicitly opted-out disposable loopback tests may register without it.
+BREVO_API_KEY = os.getenv("BREVO_API_KEY", "").strip()
+BREVO_SENDER_EMAIL = os.getenv("BREVO_SENDER_EMAIL", "").strip()
+BREVO_SENDER_NAME = os.getenv("BREVO_SENDER_NAME", "Folio").strip() or "Folio"
+FOLIO_EMAIL_OTP_SECRET = os.getenv("FOLIO_EMAIL_OTP_SECRET", "")
+FOLIO_REQUIRE_EMAIL_VERIFICATION = (
+    SECURE_TRANSPORT or bool(BREVO_API_KEY or BREVO_SENDER_EMAIL)
+    or enabled("FOLIO_REQUIRE_EMAIL_VERIFICATION", True)
+)

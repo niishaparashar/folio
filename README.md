@@ -15,7 +15,7 @@ python scripts/init_env.py
 docker compose up -d --build --wait
 ```
 
-Open **http://localhost:5173**. Register an account, browse the feed, create a
+Open **http://localhost:5173**. Register an account, browse the feed, create and
 edit private drafts, publish immutable articles, and comment. The gateway serves the compiled React app and
 proxies all API calls through one origin. No direct service or database ports are
 published. Change `FOLIO_PORT` in `.env` if port 5173 is occupied.
@@ -47,6 +47,65 @@ docker compose down
 `down` leaves the named database volume intact. Do not add `--volumes` unless
 you intentionally want to delete local data.
 
+## Account authentication
+
+Existing accounts still sign in with their email address and password. New
+email registrations require a six-digit email verification code before creating
+the account. Forgot password for existing password-based accounts uses a separate code and email template. Provider-only accounts sign in using their connected provider. Successful
+password reset replaces the password and revokes existing refresh tokens; an
+already-issued access token can remain usable for up to its existing 15-minute
+lifetime. No OTP is required during regular password sign-in.
+
+OTP security limits: codes expire after 10 minutes and are single-use; five wrong attempts invalidate a challenge, resend cooldown is 60 seconds, three sends/hour/email/purpose, 20 sends/hour/IP/purpose, 30 verification attempts/minute/IP/purpose. Existing login and registration limits remain. OAuth attempts expire after 10 minutes; completion after 5 minutes. OAuth endpoint limits are 10 starts, 30 callbacks and 20 completions per minute per IP.
+
+### Configure transactional email (Brevo)
+
+1. Run `python scripts/init_env.py` to append missing variables to your ignored
+   local `.env` without replacing existing values.
+2. In [Brevo](https://app.brevo.com/), configure a verified sender address and
+   create a server-side API key. Set `BREVO_API_KEY`, `BREVO_SENDER_EMAIL` and
+   optionally `BREVO_SENDER_NAME` in `.env`.
+3. Preserve the randomly generated `FOLIO_EMAIL_OTP_SECRET`. Never commit
+   these credentials or paste them into a chat, browser JavaScript or URL.
+4. Leave `FOLIO_REQUIRE_EMAIL_VERIFICATION=True` for normal use. New email
+   registrations are blocked if mail delivery is not configured; existing users
+   can still sign in with a password. Disposable CI tests explicitly disable
+   email verification for pre-existing non-OTP test scenarios.
+
+The Brevo free plan has a daily sending quota, shared with other applications
+using the same Brevo account. Failed or deferred delivery is not proof that a
+user received an OTP; test a real disposable account and verify inbox delivery.
+No paid email subscription is needed for development.
+
+### Configure Google and GitHub sign-in
+
+Set `FOLIO_OAUTH_ORIGIN=http://localhost:5173` (exactly the address used to
+visit Folio; update when the local port changes). Do not use a private client
+secret in the React application. Each provider is optional until configured.
+
+- [Google Cloud Console](https://console.cloud.google.com/apis/credentials):
+  create an OAuth Web application client. Set its authorized redirect URI to
+  `http://localhost:5173/api/auth/oauth/google/callback/`. Configure the OAuth
+  consent screen and test users when required. Put the resulting client ID and
+  client secret in `GOOGLE_OAUTH_CLIENT_ID` and `GOOGLE_OAUTH_CLIENT_SECRET`.
+- [GitHub OAuth apps](https://github.com/settings/developers): register a new
+  OAuth app, use `http://localhost:5173` for its homepage and
+  `http://localhost:5173/api/auth/oauth/github/callback/` for its authorization
+  callback URL. Put its client ID and client secret in
+  `GITHUB_OAUTH_CLIENT_ID` and `GITHUB_OAUTH_CLIENT_SECRET`.
+
+After configuring credentials, rebuild the auth service and frontend. The first
+time a new user signs in with a provider, Folio verifies the provider identity
+and lets them choose a unique username. Existing Folio accounts are never
+silently replaced or linked just because provider email matches. Sign in with
+the existing Folio password and connect each desired provider from your own
+profile. OAuth uses only identity/email scopes, not repository or broader Google
+permissions. Provider secrets and tokens never belong in local storage.
+
+For public hosting, configure the exact HTTPS origin and callbacks, enable
+secure transport, and use separate production provider credentials. No
+Kubernetes manifests or infrastructure are changed by this feature.
+
 ## Architecture
 
 ```mermaid
@@ -63,6 +122,8 @@ flowchart LR
     Comments --> DB
     AI --> DB
     Auth & Posts & Comments & AI --> Cache[(Redis throttle cache)]
+    Auth -->|Verification and password-reset codes| Brevo[Brevo API]
+    Auth -->|Server-side identity verification| IdPs[Google and GitHub]
     AI -->|Optional research brief synthesis| Groq[Groq API]
     AI -->|Source metadata lookup| Sources[Wikipedia and Crossref]
 ```
@@ -76,7 +137,7 @@ notification-creation path from browsers.
 
 | Service | Responsibility |
 |---|---|
-| Auth | Register, login, rotating JWT refresh, logout, profile, follow, notifications |
+| Auth | Email verification, password sign-in/reset, Google and GitHub sign-in, rotating JWT refresh, logout, profile, follow, notifications |
 | Posts | Paginated feed, search, tags, published posts, private drafts, likes |
 | Comments | Comments on verified existing posts; authenticated notification delivery |
 | AI | Six-criterion writing-style heuristic and descriptive metrics, question-first research answers and independent Wikipedia/Crossref source metadata |
@@ -85,7 +146,9 @@ notification-creation path from browsers.
 
 All paths below are relative to the gateway.
 
-- `POST /api/auth/register/`, `POST /api/auth/login/`
+- `POST /api/auth/register/` (with email challenge ID and code), `POST /api/auth/login/`
+- `GET /api/auth/email-otp/config/`, `POST /api/auth/email-otp/signup/request/`, `POST /api/auth/email-otp/reset/request/`, `POST /api/auth/email-otp/reset/complete/`
+- `GET /api/auth/oauth/config/`, `POST /api/auth/oauth/{provider}/start/`, provider callback GET, `POST /api/auth/oauth/exchange/`
 - `POST /api/auth/token/refresh/`, `POST /api/auth/logout/` (refresh token in request)
 - `GET/PUT /api/auth/profile/`, `GET /api/auth/users/{username}/`
 - `POST/DELETE /api/auth/profile/avatar/` (authenticated, multipart field `image` for upload); `GET /api/auth/users/{username}/avatar/` returns the public normalized profile image
