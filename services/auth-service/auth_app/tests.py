@@ -1,10 +1,16 @@
+from io import BytesIO
 from unittest.mock import patch
 
 from django.core.cache import cache
+from django.core.files.uploadedfile import SimpleUploadedFile
+from django.db import connection
+from django.test.utils import CaptureQueriesContext
 from django.test import TestCase, override_settings
+from PIL import Image
 from rest_framework.test import APIClient
+from rest_framework_simplejwt.tokens import RefreshToken
 
-from .models import Follow, Notification, User
+from .models import Avatar, Follow, Notification, User
 
 
 @override_settings(ALLOWED_HOSTS=['testserver'], SECURE_SSL_REDIRECT=False)
@@ -147,3 +153,154 @@ class InternalNotificationTests(TestCase):
         self.client.post('/api/auth/notifications/read/')
         notification.refresh_from_db()
         self.assertTrue(notification.is_read)
+
+
+
+@override_settings(ALLOWED_HOSTS=['testserver'], SECURE_SSL_REDIRECT=False)
+class AvatarTests(TestCase):
+    url = '/api/auth/profile/avatar/'
+    owner_url = '/api/auth/users/owner/avatar/'
+    other_url = '/api/auth/users/other/avatar/'
+
+    def setUp(self):
+        cache.clear()
+        self.client = APIClient()
+        self.owner = User.objects.create_user('avatar-owner@example.test', 'owner', 'Strong-Owner!2026')
+        self.other = User.objects.create_user('avatar-other@example.test', 'other', 'Strong-Other!2026')
+
+    def authenticate(self, user):
+        access = str(RefreshToken.for_user(user).access_token)
+        self.client.credentials(HTTP_AUTHORIZATION='Bearer ' + access)
+
+    def image_file(self, image_format='PNG', color=(40, 110, 190), size=(32, 32), **options):
+        buffer = BytesIO()
+        Image.new('RGB', size, color).save(buffer, format=image_format, **options)
+        return SimpleUploadedFile(
+            'avatar.' + image_format.lower(), buffer.getvalue(),
+            content_type='image/' + image_format.lower(),
+        )
+
+    def upload(self, upload=None, **fields):
+        image = upload if upload is not None else self.image_file()
+        return self.client.post(self.url, {'image': image, **fields}, format='multipart')
+
+    def test_existing_users_have_null_avatar_and_public_image_is_absent(self):
+        response = self.client.get('/api/auth/users/owner/')
+        self.assertEqual(response.status_code, 200)
+        self.assertIsNone(response.data['avatar_url'])
+        self.assertNotIn('email', response.data)
+        self.assertEqual(self.client.get(self.owner_url).status_code, 404)
+        self.assertEqual(self.upload().status_code, 401)
+        self.assertEqual(self.client.delete(self.url).status_code, 401)
+        self.authenticate(self.owner)
+        self.assertIsNone(self.client.get('/api/auth/profile/').data['avatar_url'])
+        self.assertEqual(Avatar.objects.count(), 0)
+
+    def test_jpeg_is_resized_oriented_and_reencoded_without_metadata(self):
+        self.authenticate(self.owner)
+        exif = Image.Exif()
+        exif[274] = 6  # rotate 90 degrees clockwise
+        exif[270] = 'private description'
+        result = self.upload(self.image_file('JPEG', size=(1200, 600), exif=exif))
+        self.assertEqual(result.status_code, 200, result.data)
+        versioned_url = result.data['avatar_url']
+        self.assertTrue(versioned_url.startswith(self.owner_url + '?v='))
+        self.assertEqual(Avatar.objects.count(), 1)
+
+        with CaptureQueriesContext(connection) as queries:
+            response = self.client.get('/api/auth/profile/')
+            self.assertEqual(response.data['avatar_url'], versioned_url)
+        # Ordinary profile requests fetch a revision, not the binary column.
+        self.assertFalse(any('"auth_app_avatar"."image"' in query['sql'] for query in queries))
+
+        self.client.credentials()
+        profile = self.client.get('/api/auth/users/owner/')
+        self.assertEqual(profile.data['avatar_url'], versioned_url)
+        image_response = self.client.get(versioned_url, HTTP_ACCEPT='image/webp')
+        self.assertEqual(image_response.status_code, 200)
+        self.assertEqual(image_response['Content-Type'], 'image/webp')
+        self.assertEqual(image_response['X-Content-Type-Options'], 'nosniff')
+        self.assertIn('no-store', image_response['Cache-Control'])
+        self.assertEqual(bytes(Avatar.objects.get(user=self.owner).image), image_response.content)
+        with Image.open(BytesIO(image_response.content)) as decoded:
+            self.assertEqual(decoded.format, 'WEBP')
+            self.assertEqual(decoded.size, (256, 512))
+            self.assertFalse(decoded.getexif())
+            self.assertNotIn('exif', decoded.info)
+            self.assertNotIn('xmp', decoded.info)
+            self.assertNotIn('icc_profile', decoded.info)
+
+    def test_png_and_webp_replace_remove_without_cross_account_mutation(self):
+        self.authenticate(self.owner)
+        first = self.upload(self.image_file('PNG'))
+        self.assertEqual(first.status_code, 200)
+        initial = bytes(Avatar.objects.get(user=self.owner).image)
+        second = self.upload(self.image_file('WEBP', color=(225, 30, 20)))
+        self.assertEqual(second.status_code, 200)
+        self.assertNotEqual(first.data['avatar_url'], second.data['avatar_url'])
+        replacement = bytes(Avatar.objects.get(user=self.owner).image)
+        self.assertNotEqual(initial, replacement)
+        self.assertEqual(Avatar.objects.count(), 1)
+
+        self.authenticate(self.other)
+        response = self.upload(self.image_file('PNG', color=(20, 210, 50)),
+                               user_id=self.owner.id, username=self.owner.username)
+        self.assertEqual(response.status_code, 200, response.data)
+        self.assertTrue(response.data['avatar_url'].startswith(self.other_url + '?v='))
+        self.assertEqual(bytes(Avatar.objects.get(user=self.owner).image), replacement)
+        self.assertEqual(Avatar.objects.count(), 2)
+
+        response = self.client.delete(self.url, {'user_id': self.owner.id}, format='multipart')
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data, {'avatar_url': None})
+        self.assertEqual(self.client.get(self.other_url).status_code, 404)
+        self.assertEqual(self.client.get(self.owner_url).content, replacement)
+
+        self.authenticate(self.owner)
+        self.assertEqual(self.client.delete(self.url).data, {'avatar_url': None})
+        self.assertEqual(self.client.delete(self.url).data, {'avatar_url': None})
+        self.assertEqual(self.client.get(self.owner_url).status_code, 404)
+        self.assertIsNone(self.client.get('/api/auth/profile/').data['avatar_url'])
+        self.assertEqual(Avatar.objects.count(), 0)
+
+    def test_invalid_and_unsafe_files_do_not_replace_existing_avatar(self):
+        self.authenticate(self.owner)
+        self.assertEqual(self.upload().status_code, 200)
+        previous = bytes(Avatar.objects.get(user=self.owner).image)
+        malicious = SimpleUploadedFile('payload.png', b'<svg onload="alert(1)"></svg>', content_type='image/png')
+        self.assertEqual(self.upload(malicious).status_code, 400)
+        self.assertEqual(self.upload(self.image_file('GIF')).status_code, 400)
+        malformed = SimpleUploadedFile('broken.png', self.image_file().read()[:25], content_type='image/png')
+        self.assertEqual(self.upload(malformed).status_code, 400)
+        huge = SimpleUploadedFile('huge.png', b'x' * (5 * 1024 * 1024 + 1), content_type='image/png')
+        self.assertEqual(self.upload(huge).status_code, 413)
+        self.assertEqual(bytes(Avatar.objects.get(user=self.owner).image), previous)
+
+    def test_animated_and_excessive_decoded_pixel_count_are_rejected(self):
+        self.authenticate(self.owner)
+        buffer = BytesIO()
+        frames = [Image.new('RGB', (16, 16), 'red'), Image.new('RGB', (16, 16), 'blue')]
+        frames[0].save(buffer, format='PNG', save_all=True, append_images=frames[1:], duration=100, loop=0)
+        animation = SimpleUploadedFile('animated.png', buffer.getvalue(), content_type='image/png')
+        self.assertEqual(self.upload(animation).status_code, 400)
+        large_buffer = BytesIO()
+        Image.new('1', (4001, 4001)).save(large_buffer, format='PNG')
+        excessive = SimpleUploadedFile('large.png', large_buffer.getvalue(), content_type='image/png')
+        self.assertLess(excessive.size, 5 * 1024 * 1024)
+        self.assertEqual(self.upload(excessive).status_code, 400)
+        self.assertFalse(Avatar.objects.exists())
+
+    def test_profile_avatar_url_is_read_only_and_upload_throttle_is_per_user(self):
+        self.authenticate(self.owner)
+        result = self.client.put('/api/auth/profile/', {'avatar_url': self.other_url}, format='json')
+        self.assertEqual(result.status_code, 200)
+        self.assertIsNone(result.data['avatar_url'])
+        for _ in range(10):
+            self.assertEqual(self.upload().status_code, 200)
+        self.assertEqual(self.upload().status_code, 429)
+        self.authenticate(self.other)
+        self.assertEqual(self.upload().status_code, 200)
+        # DELETE is not subject to the upload-only rate limit.
+        self.authenticate(self.owner)
+        self.assertEqual(self.client.delete(self.url).status_code, 200)
+        self.assertTrue(Avatar.objects.filter(user=self.other).exists())

@@ -9,6 +9,7 @@ from rest_framework_simplejwt.tokens import RefreshToken
 from .serializers import RegisterSerializer, UserSerializer, LoginSerializer, InternalCommentNotificationSerializer
 from .session_views import LoginThrottle, RegisterThrottle
 from .models import User, Follow, Notification
+from .avatar_views import avatar_url_for
 
 
 @api_view(['POST'])
@@ -85,6 +86,7 @@ def public_profile(request, username):
             'display_name': user.display_name,
             'bio': user.bio,
             'created_at': user.created_at,
+            'avatar_url': avatar_url_for(user),
         },
         status=status.HTTP_200_OK
     )

@@ -1,5 +1,5 @@
 from django.urls import path
-from . import views, session_views
+from . import views, session_views, avatar_views
 
 urlpatterns = [
     path('register/', views.register, name='register'),
@@ -7,6 +7,8 @@ urlpatterns = [
     path('token/refresh/', session_views.LockedTokenRefreshView.as_view(), name='token_refresh'),
     path('logout/', session_views.logout, name='logout'),
     path('profile/', views.profile, name='profile'),
+    path('profile/avatar/', avatar_views.profile_avatar, name='profile_avatar'),
+    path('users/<str:username>/avatar/', avatar_views.user_avatar, name='user_avatar'),
     path('users/<str:username>/', views.public_profile, name='public_profile'),
     path('users/<str:username>/follow/', views.toggle_follow, name='toggle_follow'),
     path('users/<str:username>/follow-status/', views.follow_status, name='follow_status'),
