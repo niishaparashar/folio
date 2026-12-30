@@ -1,6 +1,5 @@
-"""Retrieve bounded evidence and turn it into an explicitly cited research brief."""
+"""Retrieve bounded evidence and link citations in free-form research answers."""
 from concurrent.futures import ThreadPoolExecutor
-import json
 import logging
 import re
 from urllib.parse import quote
@@ -9,54 +8,15 @@ import requests
 
 from .research_sources import (
     CROSSREF_API, WIKIPEDIA_API, DOI_PATTERN, SOURCE_LIMIT, SourceProviderError,
-    clean_text, get_json,
+    clean_text, get_json, search_query, relevant_sources,
 )
 
 logger = logging.getLogger(__name__)
-BRIEF_DISCLAIMER = (
-    "Citations link to retrieved Wikipedia introductions and available scholarly abstracts, "
-    "not an independent fact-check or full-text literature review. Text marked as model "
-    "knowledge is not supported by retrieved evidence. Verify important claims in original sources."
+ANSWER_DISCLAIMER = (
+    "AI-generated research answer. Numbered citations link to retrieved excerpts, not a full-text "
+    "review or independent fact-check. Uncited information is model knowledge; verify important claims."
 )
-BRIEF_SCHEMA = {
-    "type": "json_schema",
-    "json_schema": {
-        "name": "folio_research_answer",
-        "strict": True,
-        "schema": {
-            "type": "object",
-            "properties": {
-                "sections": {
-                    "type": "array",
-                    "items": {
-                        "type": "object",
-                        "properties": {
-                            "title": {"type": "string"},
-                            "paragraphs": {
-                                "type": "array",
-                                "items": {
-                                    "type": "object",
-                                    "properties": {
-                                        "text": {"type": "string"},
-                                        "source_ids": {"type": "array", "items": {"type": "integer"}},
-                                    },
-                                    "required": ["text", "source_ids"],
-                                    "additionalProperties": False,
-                                },
-                            },
-                        },
-                        "required": ["title", "paragraphs"],
-                        "additionalProperties": False,
-                    },
-                },
-            },
-            "required": ["sections"],
-            "additionalProperties": False,
-        },
-    },
-}
-STRICT_MODELS = {"openai/gpt-oss-20b", "openai/gpt-oss-120b", "qwen/qwen3.8-27b", "meta-models/muse-spark-open"}
-UNTRUSTED_LINK = re.compile(r"https?://|www\.|doi\s*:|10\.\d{4,9}/|\[[^\]]*\]\([^)]*\)|\[\d+\]|<[^>]*>", re.I)
+CITATION_MARKER = re.compile(r"\[\[source:(\d{1,3})\]\]")
 
 
 def wikipedia_evidence(topic):
@@ -131,9 +91,10 @@ def crossref_evidence(topic):
 
 def collect_evidence(topic):
     """Resolve both fixed providers concurrently. Never fetch model/user-supplied URLs."""
+    query = search_query(topic)
     sources, warnings = [], []
     with ThreadPoolExecutor(max_workers=2) as pool:
-        jobs = [(name, pool.submit(fn, topic)) for name, fn in (
+        jobs = [(name, pool.submit(fn, query)) for name, fn in (
             ("Wikipedia", wikipedia_evidence), ("Crossref", crossref_evidence),
         )]
         for name, job in jobs:
@@ -142,7 +103,7 @@ def collect_evidence(topic):
             except (requests.RequestException, ValueError, SourceProviderError) as exc:
                 logger.warning("Research evidence provider %s failed (%s)", name, type(exc).__name__)
                 warnings.append(f"{name} evidence retrieval was temporarily unavailable.")
-    sources = [{"id": index + 1, **source} for index, source in enumerate(sources)]
+    sources = [{"id": index + 1, **source} for index, source in enumerate(relevant_sources(sources, query))]
     return sources, warnings
 
 
@@ -164,56 +125,22 @@ def public_sources(sources):
     ]
 
 
-def normalize_brief(raw, allowed_ids):
-    """Retain safe bounded prose with real evidence IDs; drop unsupported references."""
-    payload = {}
-    if isinstance(raw, str) and len(raw) <= 25_000:
-        try:
-            text = re.sub(r"^```(?:json)?\s*|\s*```$", "", raw.strip(), flags=re.I)
-            parsed = json.loads(text)
-            if isinstance(parsed, dict):
-                payload = parsed
-        except (ValueError, TypeError):
-            pass
-    sections = []
-    discarded = 0
-    items = payload.get("sections")
-    if not isinstance(items, list):
-        return [], 0
-    for section in items[:8]:
-        if not isinstance(section, dict) or not isinstance(section.get("title"), str) or not isinstance(section.get("paragraphs"), list):
-            discarded += 1
-            continue
-        title = " ".join(section["title"].split())
-        if len(title) > 140 or UNTRUSTED_LINK.search(title):
-            discarded += 1
-            continue
-        paragraphs = []
-        for entry in section["paragraphs"][:8]:
-            if not isinstance(entry, dict) or not isinstance(entry.get("text"), str) or not isinstance(entry.get("source_ids"), list):
-                discarded += 1
-                continue
-            text = " ".join(entry["text"].split())
-            declared_ids = entry["source_ids"]
-            ids = list(dict.fromkeys(ref for ref in declared_ids if type(ref) is int and ref in allowed_ids))[:4]
-            # Empty citations explicitly indicate unsourced model knowledge, not retrieved evidence.
-            # Never silently turn a fabricated or metadata-only citation into a valid one.
-            if not 3 <= len(text) <= 1500 or (declared_ids and not ids) or UNTRUSTED_LINK.search(text):
-                discarded += 1
-                continue
-            paragraphs.append({"text": text, "source_ids": ids})
-        if paragraphs:
-            sections.append({"title": title, "paragraphs": paragraphs})
-    if discarded:
-        logger.info("Research brief normalization discarded %d unsupported paragraphs", discarded)
-    return sections, discarded
+def format_answer(raw, sources):
+    """Keep the model's free-form answer; resolve only explicit known source markers."""
+    if not isinstance(raw, str) or not raw.strip():
+        return "", []
+    # Evidence IDs are generated by our retrieval code, not by the model.
+    available = {source["id"]: source for source in public_sources(sources) if source["evidence_available"]}
+    cited = {}
 
+    def link(match):
+        source_id = int(match.group(1))
+        source = available.get(source_id)
+        if not source:
+            return ""
+        cited[source_id] = source
+        return f"[{source_id}](<{source['url']}>)"
 
-def to_markdown(sections):
-    return "\n\n".join(
-        (f"### {section['title']}\n\n" if section["title"] else "") + "\n\n".join(
-            p["text"] + (" " + " ".join(f"[{source}]" for source in p["source_ids"]) if p["source_ids"] else " (Model knowledge; not sourced.)")
-            for p in section["paragraphs"]
-        )
-        for section in sections
-    )
+    # A bad citation can never discard the surrounding answer.
+    content = CITATION_MARKER.sub(link, raw).strip()
+    return content, list(cited.values())
