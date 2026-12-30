@@ -13,6 +13,8 @@ test('register, sign in, recover a saved draft, publish, edit, and search', asyn
     expect(content.length).toBeGreaterThan(20_000)
 
     await page.goto('/register')
+    await expect(page.getByLabel('Email')).toBeVisible()
+    expect((await page.getByLabel('Email').boundingBox()).height).toBeGreaterThanOrEqual(42)
     await page.getByLabel('Email').fill(email)
     await page.getByLabel('Username').fill(`ui_${suffix}`)
     await page.getByLabel('Password').fill(password)
@@ -66,6 +68,14 @@ test('register, sign in, recover a saved draft, publish, edit, and search', asyn
     await page.setViewportSize({ width: 1280, height: 900 })
 
     await page.goto('/posts/create')
+    await expect(page.locator('.folio-editor-workspace')).toBeVisible()
+    expect((await page.locator('.folio-editor-workspace').boundingBox()).width).toBeLessThanOrEqual(1053)
+    await page.setViewportSize({ width: 390, height: 844 })
+    const panels = page.locator('.folio-editor-workspace .folio-editor-panel')
+    const firstPanel = await panels.nth(0).boundingBox()
+    const secondPanel = await panels.nth(1).boundingBox()
+    expect(secondPanel.y).toBeGreaterThanOrEqual(firstPanel.y + firstPanel.height)
+    await page.setViewportSize({ width: 1280, height: 900 })
     await page.getByRole('textbox', { name: 'Research topic' }).fill('Urban trees')
     await expect(page.getByTestId('research-actions').getByRole('button', { name: 'AI Research' })).toBeVisible()
     await expect(page.getByTestId('research-actions').getByRole('button', { name: 'Find Sources' })).toBeVisible()
@@ -181,6 +191,13 @@ test('register, sign in, recover a saved draft, publish, edit, and search', asyn
     expect((await back.boundingBox()).y).toBeLessThan(150)
     await back.click()
     await expect(page).toHaveURL(/\/posts$/)
+    await page.setViewportSize({ width: 1280, height: 900 })
+    await page.goto(`/profile/ui_${suffix}`)
+    const profile = page.locator('.folio-profile-row')
+    await expect(profile.getByRole('button', { name: 'Edit profile' })).toBeVisible()
+    await expect(profile.getByRole('link', { name: /write a post|my drafts/i })).toHaveCount(0)
+    await expect(page.locator('header').getByRole('link', { name: 'Write', exact: true })).toBeVisible()
+    await expect(page.locator('header').getByRole('link', { name: 'Drafts', exact: true })).toBeVisible()
 })
 
 test('landing analyzer sample restores the six score breakdown', async ({ page }) => {
@@ -195,6 +212,8 @@ test('landing analyzer sample restores the six score breakdown', async ({ page }
     const human = parseInt(await demo.getByTestId('human-score').innerText())
     const ai = parseInt(await demo.getByTestId('ai-score').innerText())
     expect(human + ai).toBe(100)
+    await page.setViewportSize({ width: 390, height: 844 })
+    expect(await page.getByTestId('site-nav').evaluate(element => element.scrollWidth <= element.clientWidth + 1)).toBeTruthy()
 })
 
 

@@ -5,6 +5,7 @@ import { useAuth } from '../context/AuthContext'
 import { getSession } from '../api/session'
 import { draftKey, readDraftBackup, writeEditorBackup, stampDraft, removeDraftBackup, clearDraftCopies } from '../api/draftStorage'
 import ResearchBrief from '../components/folio/ResearchBrief'
+import './EditorialWorkspace.css'
 
 function CreatePost() {
     const { id, draftId } = useParams()
@@ -227,13 +228,15 @@ function Editor({ userId, sessionId, postId, routeDraftId }) {
         }
     }
 
-    if (!ready) return <div style={styles.page}>
-        <Link className="folio-link-button" to="/posts/drafts">← Back to drafts</Link>
-        <p className={loadError ? 'folio-status-error' : ''} style={{ color: '#ddd' }} role={loadError ? 'alert' : 'status'}>{loadError || 'Loading dispatch…'}</p>
+    if (!ready) return <div className="folio-editor-page" style={styles.page}>
+        <div style={styles.loadState}>
+            <Link className="folio-link-button folio-workspace-action" to="/posts/drafts">← Back to drafts</Link>
+            <p className={loadError ? 'folio-status-error' : ''} style={styles.saveStatus} role={loadError ? 'alert' : 'status'}>{loadError || 'Loading dispatch…'}</p>
+        </div>
     </div>
 
     return (
-        <div style={styles.page}>
+        <div className="folio-editor-page" style={styles.page}>
             <div aria-hidden style={styles.grain} />
 
             <div className="folio-editor-top" style={styles.topBar}>
@@ -241,7 +244,7 @@ function Editor({ userId, sessionId, postId, routeDraftId }) {
                     <span style={styles.mastheadTitle}>Folio</span>
                     <span style={styles.mastheadSub}> · {editing ? "edit dispatch" : "draft dispatch"}</span>
                 </div>
-                <div style={styles.topBarRight}>
+                <div className="folio-editor-top-actions" style={styles.topBarRight}>
                     {!editing && <button type="button" onClick={() => saveDraft().catch(() => {})} disabled={loading} style={styles.cancelButton}>SAVE DRAFT</button>}
                     <button type="button" disabled={loading} onClick={() => navigate(editing ? `/posts/${postId}` : '/posts/drafts')} style={styles.cancelButton}>
                         CLOSE
@@ -255,11 +258,11 @@ function Editor({ userId, sessionId, postId, routeDraftId }) {
             <div style={styles.divider} />
 
             {error && <div style={styles.error} role="alert">{error}</div>}
-            <p style={{ color: '#bbb', margin: '10px auto', maxWidth: 1400 }} role="status">{saveStatus}</p>
+            <p style={styles.saveStatus} role="status">{saveStatus}</p>
 
             <div className="folio-editor-workspace" style={styles.workspace}>
                 {/* Left — writing panel */}
-                <div style={styles.writePanel}>
+                <div className="folio-editor-panel" style={styles.writePanel}>
                     <p style={styles.panelLabel}>YOUR DISPATCH</p>
 
                     <input
@@ -271,7 +274,7 @@ function Editor({ userId, sessionId, postId, routeDraftId }) {
                     />
 
                     <label className="folio-field">Tags (comma separated)<input value={tags} onChange={e => change('tags', e.target.value)} disabled={loading} placeholder="python, essays" /></label>
-                    <div style={styles.toolbar}>
+                    <div className="folio-editor-toolbar" style={styles.toolbar}>
                         {toolbarButtons.map((btn) => (
                             <button
                                 key={btn.label}
@@ -302,7 +305,7 @@ function Editor({ userId, sessionId, postId, routeDraftId }) {
                 </div>
 
                 {/* Right — AI research panel */}
-                <div style={styles.aiPanel}>
+                <div className="folio-editor-panel folio-editor-research" style={styles.aiPanel}>
                     <p style={styles.panelLabel}>AI RESEARCH DESK</p>
                     <p style={styles.aiDesc}>
                         Ask a question or enter a topic. AI Research answers directly with relevant clickable citations when available and labels unsourced model knowledge. Find Sources returns links alone. When Groq is configured, it turns your question into focused search terms for Wikipedia and Crossref. Your article is not sent.
@@ -368,7 +371,7 @@ function Editor({ userId, sessionId, postId, routeDraftId }) {
                     )}
 
                     {aiResult && (
-                        <div style={styles.aiResult}>
+                        <div className="folio-editor-result" style={styles.aiResult}>
                             <button type="button" style={{ ...styles.aiResultHeader, ...styles.resultToggle }}
                                 aria-expanded={activePanel === 'research'} aria-controls="ai-research-results"
                                 onClick={() => setActivePanel(current => current === 'research' ? null : 'research')}>
@@ -399,11 +402,37 @@ function Editor({ userId, sessionId, postId, routeDraftId }) {
     )
 }
 
+const secondaryAction = {
+    display: 'inline-flex',
+    alignItems: 'center',
+    justifyContent: 'center',
+    minHeight: 42,
+    padding: '0 18px',
+    border: '1px solid #6d675e',
+    borderRadius: 3,
+    background: 'transparent',
+    color: '#e7e0d5',
+    cursor: 'pointer',
+    fontSize: 13,
+    fontFamily: 'DM Sans, sans-serif',
+    fontWeight: 600,
+    lineHeight: 1.3,
+    whiteSpace: 'nowrap',
+}
+
+const primaryAction = {
+    ...secondaryAction,
+    background: '#f0e9df',
+    color: '#1a1816',
+    borderColor: '#f0e9df',
+}
+
 const styles = {
     page: {
         minHeight: '100vh',
-        backgroundColor: '#080808',
-        padding: '28px 32px',
+        backgroundColor: '#111111',
+        color: '#c4bfb6',
+        padding: '32px 24px 48px',
         boxSizing: 'border-box',
         position: 'relative',
         fontFamily: 'DM Sans, sans-serif',
@@ -421,29 +450,32 @@ const styles = {
         display: 'flex',
         justifyContent: 'space-between',
         alignItems: 'center',
-        maxWidth: '1400px',
-        margin: '0 auto 20px',
+        maxWidth: '1052px',
+        margin: '0 auto 24px',
         position: 'relative',
         zIndex: 1,
+        gap: 18,
     },
-    masthead: {},
+    masthead: { minWidth: 0, overflowWrap: 'anywhere' },
     mastheadTitle: {
-        fontSize: 20,
-        fontWeight: 700,
-        color: 'rgba(255,255,255,0.92)',
-        letterSpacing: '-0.01em',
-        fontFamily: 'Georgia, serif',
+        fontSize: 'clamp(26px, 3vw, 34px)',
+        fontWeight: 600,
+        color: '#f3eee6',
+        letterSpacing: '-0.6px',
+        fontFamily: 'Lora, Georgia, serif',
+        lineHeight: 1.28,
     },
     mastheadSub: {
-        fontSize: 20,
-        color: 'rgba(255,255,255,0.3)',
-        fontFamily: 'Georgia, serif',
+        fontSize: 16,
+        color: '#c6c1b8',
+        fontFamily: 'DM Sans, sans-serif',
+        lineHeight: 1.6,
     },
     divider: {
         height: 1,
-        background: 'rgba(255,255,255,0.08)',
-        maxWidth: '1400px',
-        margin: '0 auto 24px',
+        background: '#343230',
+        maxWidth: '1052px',
+        margin: '0 auto 16px',
         position: 'relative',
         zIndex: 1,
     },
@@ -451,177 +483,155 @@ const styles = {
         display: 'flex',
         gap: 10,
         alignItems: 'center',
+        flexWrap: 'wrap',
     },
-    cancelButton: {
-        padding: '8px 18px',
-        background: 'transparent',
-        color: 'rgba(255,255,255,0.35)',
-        border: '1px solid rgba(255,255,255,0.1)',
-        cursor: 'pointer',
-        fontSize: 9,
-        letterSpacing: '0.25em',
-        fontFamily: 'monospace',
-    },
-    button: {
-        padding: '8px 20px',
-        backgroundColor: 'rgba(255,255,255,0.92)',
-        color: '#080808',
-        border: 'none',
-        cursor: 'pointer',
-        fontSize: 9,
-        letterSpacing: '0.25em',
-        fontFamily: 'monospace',
-        fontWeight: 700,
-    },
-    buttonDisabled: {
-        padding: '8px 20px',
-        backgroundColor: 'rgba(255,255,255,0.15)',
-        color: 'rgba(255,255,255,0.3)',
-        border: 'none',
-        cursor: 'not-allowed',
-        fontSize: 9,
-        letterSpacing: '0.25em',
-        fontFamily: 'monospace',
+    cancelButton: secondaryAction,
+    button: primaryAction,
+    buttonDisabled: { ...primaryAction, cursor: 'not-allowed' },
+    loadState: { maxWidth: '1052px', margin: '0 auto' },
+    saveStatus: {
+        color: '#c4bfb6',
+        fontSize: 13,
+        lineHeight: 1.6,
+        maxWidth: '1052px',
+        margin: '10px auto 18px',
+        minHeight: 21,
+        overflowWrap: 'anywhere',
     },
     error: {
-        border: '1px solid rgba(200,60,60,0.4)',
-        backgroundColor: 'rgba(200,60,60,0.08)',
-        color: 'rgba(220,100,100,0.9)',
+        border: '1px solid #78484b',
+        backgroundColor: '#261b1c',
+        color: '#f49a9a',
         padding: '10px 14px',
-        marginBottom: 20,
-        fontSize: 12,
+        fontSize: 14,
+        lineHeight: 1.6,
         fontFamily: 'DM Sans, sans-serif',
-        maxWidth: '1400px',
-        margin: '0 auto 20px',
+        maxWidth: '1052px',
+        margin: '0 auto 16px',
         position: 'relative',
         zIndex: 1,
+        overflowWrap: 'anywhere',
     },
     workspace: {
-        display: 'flex',
-        gap: 20,
-        maxWidth: '1400px',
+        display: 'grid',
+        gridTemplateColumns: 'minmax(0, 1.15fr) minmax(0, 1fr)',
+        gap: 24,
+        maxWidth: '1052px',
         margin: '0 auto',
         alignItems: 'stretch',
         position: 'relative',
         zIndex: 1,
     },
     writePanel: {
-        flex: '1.2',
-        backgroundColor: 'rgba(255,255,255,0.02)',
-        border: '1px solid rgba(255,255,255,0.08)',
-        padding: '28px',
+        minWidth: 0,
+        backgroundColor: '#191817',
+        border: '1px solid #3c3935',
+        padding: '22px',
         display: 'flex',
         flexDirection: 'column',
     },
     aiPanel: {
-        flex: '1',
-        backgroundColor: 'rgba(255,255,255,0.02)',
-        border: '1px solid rgba(255,255,255,0.08)',
-        padding: '28px',
+        minWidth: 0,
+        backgroundColor: '#191817',
+        border: '1px solid #3c3935',
+        padding: '22px',
         display: 'flex',
         flexDirection: 'column',
         gap: 14,
     },
     panelLabel: {
-        fontSize: 9,
-        letterSpacing: '0.3em',
-        color: 'rgba(255,255,255,0.3)',
-        fontFamily: 'monospace',
-        marginBottom: 16,
+        fontSize: 11,
+        letterSpacing: '0.16em',
+        fontWeight: 600,
+        color: '#d3c9b8',
+        fontFamily: 'JetBrains Mono, monospace',
+        marginBottom: 12,
     },
     titleInput: {
         width: '100%',
+        minHeight: 58,
         padding: '10px 0',
         border: 'none',
-        borderBottom: '1px solid rgba(255,255,255,0.08)',
-        fontSize: 22,
-        fontFamily: 'Lora, serif',
+        borderBottom: '1px solid #3c3935',
+        fontSize: 'clamp(26px, 3vw, 34px)',
+        fontFamily: 'Lora, Georgia, serif',
+        lineHeight: 1.28,
         fontWeight: 600,
-        color: 'rgba(255,255,255,0.88)',
-        outline: 'none',
+        color: '#f3eee6',
         marginBottom: 20,
         backgroundColor: 'transparent',
         boxSizing: 'border-box',
-        letterSpacing: 'normal',
+        letterSpacing: '-0.6px',
     },
     toolbar: {
         display: 'flex',
         flexWrap: 'wrap',
-        gap: 4,
+        gap: 6,
         padding: '8px',
-        backgroundColor: 'rgba(255,255,255,0.03)',
-        border: '1px solid rgba(255,255,255,0.08)',
+        backgroundColor: '#1b1918',
+        border: '1px solid #59544d',
         borderBottom: 'none',
+        borderRadius: '3px 3px 0 0',
     },
     toolbarBtn: {
-        padding: '3px 9px',
-        backgroundColor: 'transparent',
-        border: '1px solid rgba(255,255,255,0.1)',
-        color: 'rgba(255,255,255,0.5)',
-        cursor: 'pointer',
-        fontSize: 11,
-        fontFamily: 'monospace',
+        ...secondaryAction,
+        minHeight: 36,
+        padding: '0 10px',
+        fontSize: 12,
+        fontWeight: 500,
+        borderColor: '#59544d',
     },
     textarea: {
         width: '100%',
         padding: '16px',
-        border: '1px solid rgba(255,255,255,0.08)',
+        border: '1px solid #59544d',
         borderTop: 'none',
-        fontSize: 15,
-        outline: 'none',
+        borderRadius: '0 0 3px 3px',
+        fontSize: 15.5,
         resize: 'none',
         fontFamily: 'DM Sans, sans-serif',
-        lineHeight: '1.8',
-        color: 'rgba(255,255,255,0.75)',
+        lineHeight: '1.72',
+        color: '#e7e0d5',
         flex: 1,
         minHeight: '340px',
         boxSizing: 'border-box',
-        backgroundColor: 'transparent',
+        backgroundColor: '#151413',
     },
     hint: {
-        fontSize: 9,
-        color: 'rgba(255,255,255,0.2)',
-        marginTop: 10,
-        fontFamily: 'monospace',
-        letterSpacing: '0.1em',
+        fontSize: 11,
+        color: '#b3aea5',
+        marginTop: 12,
+        fontFamily: 'JetBrains Mono, monospace',
+        lineHeight: 1.55,
+        letterSpacing: '0.02em',
+        overflowWrap: 'anywhere',
     },
     aiDesc: {
-        fontSize: 13,
-        color: '#c9c9c9',
-        lineHeight: '1.6',
+        fontSize: 14,
+        color: '#c4bfb6',
+        lineHeight: '1.65',
         marginTop: -8,
         fontFamily: 'DM Sans, sans-serif',
     },
     aiControls: { display: 'grid', gap: 10, minWidth: 0 },
-    aiActions: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 132px), 1fr))', gap: 8 },
+    aiActions: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 132px), 1fr))', gap: 10 },
     aiInput: {
         width: '100%',
         boxSizing: 'border-box',
         minWidth: 0,
-        padding: '12px',
-        border: '1px solid rgba(255,255,255,0.22)',
-        backgroundColor: 'rgba(255,255,255,0.04)',
-        color: 'rgba(255,255,255,0.8)',
-        fontSize: 13,
-        outline: 'none',
+        minHeight: 42,
+        padding: '0 12px',
+        border: '1px solid #59544d',
+        backgroundColor: '#1b1918',
+        color: '#f2ece3',
+        fontSize: 14,
         fontFamily: 'DM Sans, sans-serif',
-        borderRadius: 0,
+        borderRadius: 3,
+        lineHeight: 1.4,
     },
-    aiButton: {
-        width: '100%', minHeight: 42, padding: '9px 12px', boxSizing: 'border-box',
-        backgroundColor: '#e8e6e1', color: '#101010', border: '1px solid #e8e6e1',
-        cursor: 'pointer', fontSize: 12, fontFamily: 'DM Sans, sans-serif',
-        fontWeight: 700, textAlign: 'center', whiteSpace: 'normal',
-    },
-    aiButtonSecondary: {
-        backgroundColor: 'transparent', color: '#e8e6e1', border: '1px solid #8f8f8f',
-    },
-    aiButtonDisabled: {
-        width: '100%', minHeight: 42, padding: '9px 12px', boxSizing: 'border-box',
-        backgroundColor: '#292929', color: '#b8b8b8', border: '1px solid #505050',
-        cursor: 'not-allowed', fontSize: 12, fontFamily: 'DM Sans, sans-serif',
-        fontWeight: 700, textAlign: 'center', whiteSpace: 'normal',
-    },
+    aiButton: { ...primaryAction, width: '100%', padding: '9px 12px', whiteSpace: 'normal' },
+    aiButtonSecondary: { background: 'transparent', color: '#e7e0d5', borderColor: '#6d675e' },
+    aiButtonDisabled: { ...secondaryAction, width: '100%', padding: '9px 12px', whiteSpace: 'normal', cursor: 'not-allowed' },
     aiLoading: {
         flex: 1,
         display: 'flex',
@@ -630,7 +640,7 @@ const styles = {
         padding: '40px 0',
     },
     aiLoadingText: {
-        color: 'rgba(255,255,255,0.25)',
+        color: '#b3aea5',
         fontSize: 13,
         fontFamily: 'DM Sans, sans-serif',
     },
@@ -641,17 +651,18 @@ const styles = {
         justifyContent: 'center',
         padding: '40px 20px',
         textAlign: 'center',
-        border: '1px dashed rgba(255,255,255,0.08)',
+        border: '1px dashed #59544d',
     },
     aiEmptyText: {
-        color: 'rgba(255,255,255,0.2)',
-        fontSize: 13,
+        color: '#b3aea5',
+        fontSize: 14,
         lineHeight: '1.8',
         fontFamily: 'DM Sans, sans-serif',
     },
     aiResult: {
         flex: '0 0 auto',
-        border: '1px solid rgba(255,255,255,0.08)',
+        minWidth: 0,
+        border: '1px solid #3c3935',
         overflow: 'hidden',
         display: 'flex',
         flexDirection: 'column',
@@ -661,14 +672,16 @@ const styles = {
         justifyContent: 'space-between',
         alignItems: 'center',
         padding: '10px 14px',
-        borderBottom: '1px solid rgba(255,255,255,0.08)',
-        backgroundColor: 'rgba(255,255,255,0.03)',
+        borderBottom: '1px solid #3c3935',
+        backgroundColor: '#1b1918',
     },
     aiResultTitle: {
-        fontSize: 9,
-        letterSpacing: '0.2em',
-        color: '#d1d5db',
-        fontFamily: 'monospace',
+        fontSize: 11,
+        letterSpacing: '0.12em',
+        color: '#d3c9b8',
+        fontFamily: 'JetBrains Mono, monospace',
+        overflowWrap: 'anywhere',
+        minWidth: 0,
     },
     resultToggle: {
         width: '100%',
@@ -679,29 +692,33 @@ const styles = {
         textAlign: 'left',
         background: 'transparent',
         border: 0,
-        color: '#e8e6e1',
+        color: '#e7e0d5',
         cursor: 'pointer',
         padding: '10px 14px',
+        minHeight: 42,
         fontWeight: 600,
         fontSize: 13,
+        overflowWrap: 'anywhere',
     },
     aiResultBody: {
         padding: '16px',
         overflowY: 'auto',
         maxHeight: '420px',
-        fontSize: 13,
-        lineHeight: '1.8',
-        color: 'rgba(255,255,255,0.6)',
+        fontSize: 14,
+        lineHeight: '1.72',
+        color: '#c4bfb6',
         fontFamily: 'DM Sans, sans-serif',
+        minWidth: 0,
     },
     aiResultFooter: {
         padding: '10px 14px',
-        borderTop: '1px solid rgba(255,255,255,0.08)',
-        backgroundColor: 'rgba(255,220,100,0.04)',
+        borderTop: '1px solid #3c3935',
+        backgroundColor: '#24201a',
     },
     aiWarning: {
-        fontSize: 11,
-        color: 'rgba(220,180,60,0.7)',
+        fontSize: 12,
+        lineHeight: 1.6,
+        color: '#d8c59a',
         margin: 0,
         fontFamily: 'DM Sans, sans-serif',
     },

@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { useNavigate, Link } from 'react-router-dom'
 import { authAPI, errorMessage } from '../api/axios'
+import './ProfileAuth.css'
 import { useAuth } from '../context/AuthContext'
 
 function Login() {
@@ -29,7 +30,7 @@ function Login() {
     }
 
     return (
-        <div style={styles.container}>
+        <div className="folio-auth-page" style={styles.container}>
             <div aria-hidden style={styles.grain} />
 
             <div style={styles.card}>
@@ -67,7 +68,7 @@ function Login() {
                                 type={showPassword ? 'text' : 'password'} aria-label="Password" autoComplete="current-password"
                                 value={password}
                                 onChange={(e) => setPassword(e.target.value)}
-                                style={{ ...styles.input, width: '100%', boxSizing: 'border-box', paddingRight: 44 }}
+                                style={{ ...styles.input, width: '100%', boxSizing: 'border-box', paddingRight: 70 }}
                                 placeholder="••••••••"
                                 required
                             />
@@ -76,17 +77,19 @@ function Login() {
                                 onClick={() => setShowPassword(v => !v)}
                                 style={{
                                     position: 'absolute',
-                                    right: 12,
+                                    right: 6,
                                     top: '50%',
                                     transform: 'translateY(-50%)',
                                     background: 'none',
                                     border: 'none',
                                     cursor: 'pointer',
-                                    padding: 0,
-                                    color: 'rgba(255,255,255,0.35)',
-                                    fontSize: 13,
-                                    fontFamily: 'monospace',
-                                    letterSpacing: '0.05em',
+                                    minHeight: 40,
+                                    minWidth: 52,
+                                    padding: '0 6px',
+                                    color: '#c4bfb6',
+                                    fontSize: 12,
+                                    fontFamily: 'DM Sans, sans-serif',
+                                    fontWeight: 600,
                                 }}
                             >
                                 {showPassword ? 'HIDE' : 'SHOW'}
@@ -120,9 +123,10 @@ const styles = {
         display: 'flex',
         alignItems: 'center',
         justifyContent: 'center',
-        backgroundColor: '#080808',
-        fontFamily: 'Georgia, serif',
+        backgroundColor: '#111111',
+        fontFamily: 'DM Sans, sans-serif',
         position: 'relative',
+        padding: '32px 24px',
     },
     grain: {
         pointerEvents: 'none',
@@ -137,116 +141,127 @@ const styles = {
         position: 'relative',
         zIndex: 1,
         width: '100%',
-        maxWidth: '400px',
-        padding: '48px 40px',
-        border: '1px solid rgba(255,255,255,0.08)',
-        backgroundColor: 'rgba(255,255,255,0.02)',
+        maxWidth: '460px',
+        padding: 'clamp(22px, 5vw, 36px)',
+        border: '1px solid #3c3935',
+        backgroundColor: '#191817',
     },
     masthead: {
-        marginBottom: 0,
+        display: 'flex',
+        flexWrap: 'wrap',
+        alignItems: 'baseline',
+        gap: 4,
     },
     mastheadTitle: {
         fontSize: 22,
-        fontWeight: 700,
-        color: 'rgba(255,255,255,0.92)',
-        letterSpacing: '-0.01em',
-        fontFamily: 'Georgia, serif',
+        fontWeight: 600,
+        color: '#f3eee6',
+        letterSpacing: '-0.3px',
+        fontFamily: 'Lora, serif',
     },
     mastheadSub: {
-        fontSize: 22,
-        color: 'rgba(255,255,255,0.3)',
-        fontFamily: 'Georgia, serif',
+        fontSize: 16,
+        color: '#b3aea5',
+        fontFamily: 'Lora, serif',
     },
     divider: {
         height: 1,
-        background: 'rgba(255,255,255,0.08)',
-        margin: '20px 0',
+        background: '#343230',
+        margin: '24px 0',
     },
     kicker: {
-        fontSize: 9,
-        letterSpacing: '0.3em',
-        color: 'rgba(255,255,255,0.3)',
-        fontFamily: 'monospace',
-        marginBottom: 8,
+        fontSize: 11,
+        letterSpacing: '0.18em',
+        color: '#c3bcb2',
+        fontFamily: 'JetBrains Mono, monospace',
+        marginBottom: 10,
     },
     title: {
-        fontSize: 28,
-        fontWeight: 700,
-        color: 'rgba(255,255,255,0.9)',
-        marginBottom: 28,
-        letterSpacing: '-0.02em',
-        fontFamily: 'Georgia, serif',
+        fontSize: 'clamp(30px, 4vw, 38px)',
+        fontWeight: 600,
+        color: '#f3eee6',
+        marginBottom: 24,
+        lineHeight: 1.2,
+        letterSpacing: '-0.6px',
+        fontFamily: 'Lora, serif',
     },
     error: {
-        border: '1px solid rgba(200,60,60,0.4)',
-        backgroundColor: 'rgba(200,60,60,0.08)',
-        color: 'rgba(220,100,100,0.9)',
-        padding: '10px 14px',
+        border: '1px solid #815757',
+        backgroundColor: '#2c2020',
+        color: '#f6a6a6',
+        padding: '10px 12px',
         marginBottom: 16,
-        fontSize: 12,
-        letterSpacing: '0.05em',
-        fontFamily: 'monospace',
+        fontSize: 14,
+        lineHeight: 1.5,
+        overflowWrap: 'anywhere',
+        fontFamily: 'DM Sans, sans-serif',
     },
     form: {
         display: 'flex',
         flexDirection: 'column',
-        gap: 20,
+        gap: 18,
     },
     field: {
         display: 'flex',
         flexDirection: 'column',
-        gap: 8,
+        gap: 7,
+        minWidth: 0,
     },
     label: {
-        fontSize: 9,
-        letterSpacing: '0.25em',
-        color: 'rgba(255,255,255,0.35)',
-        fontFamily: 'monospace',
+        fontSize: 13,
+        fontWeight: 500,
+        color: '#d1c9be',
+        fontFamily: 'DM Sans, sans-serif',
     },
     input: {
-        padding: '11px 14px',
-        background: 'rgba(255,255,255,0.04)',
-        border: '1px solid rgba(255,255,255,0.1)',
-        color: 'rgba(255,255,255,0.85)',
-        fontSize: 14,
-        fontFamily: 'Georgia, serif',
-        outline: 'none',
-        borderRadius: 0,
+        width: '100%',
+        minHeight: 42,
+        padding: '0 12px',
+        background: '#1b1918',
+        border: '1px solid #645f56',
+        color: '#f2ece3',
+        fontSize: 15,
+        fontFamily: 'DM Sans, sans-serif',
+        borderRadius: 3,
     },
     button: {
-        padding: '12px',
-        backgroundColor: 'rgba(255,255,255,0.92)',
-        color: '#080808',
-        border: 'none',
-        fontSize: 10,
-        letterSpacing: '0.25em',
-        fontFamily: 'monospace',
-        fontWeight: 700,
+        minHeight: 42,
+        padding: '0 18px',
+        backgroundColor: '#f0e9df',
+        color: '#1a1816',
+        border: '1px solid #f0e9df',
+        borderRadius: 3,
+        fontSize: 13,
+        fontFamily: 'DM Sans, sans-serif',
+        fontWeight: 600,
         cursor: 'pointer',
         marginTop: 4,
     },
     buttonDisabled: {
-        padding: '12px',
-        backgroundColor: 'rgba(255,255,255,0.2)',
-        color: 'rgba(255,255,255,0.4)',
-        border: 'none',
-        fontSize: 10,
-        letterSpacing: '0.25em',
-        fontFamily: 'monospace',
+        minHeight: 42,
+        padding: '0 18px',
+        backgroundColor: '#f0e9df',
+        color: '#1a1816',
+        border: '1px solid #f0e9df',
+        borderRadius: 3,
+        fontSize: 13,
+        fontFamily: 'DM Sans, sans-serif',
+        fontWeight: 600,
         cursor: 'not-allowed',
         marginTop: 4,
     },
     footer: {
         textAlign: 'center',
-        fontSize: 12,
-        color: 'rgba(255,255,255,0.28)',
-        fontFamily: 'monospace',
-        letterSpacing: '0.05em',
+        fontSize: 14,
+        color: '#c4bfb6',
+        fontFamily: 'DM Sans, sans-serif',
+        lineHeight: 1.6,
     },
     link: {
-        color: 'rgba(255,255,255,0.7)',
+        color: '#e7e0d5',
         textDecoration: 'underline',
         textUnderlineOffset: 3,
+        fontWeight: 500,
     },
 }
 
