@@ -92,11 +92,18 @@ export async function endSession() {
 }
 
 const userPath = username => encodeURIComponent(username)
+const imageForm = file => {
+    const data = new FormData()
+    data.append('image', file)
+    return data
+}
 export const authAPI = {
     register: data => publicApi.post(AUTH_URL + '/api/auth/register/', data),
     login: data => publicApi.post(AUTH_URL + '/api/auth/login/', data),
     profile: () => api.get(AUTH_URL + '/api/auth/profile/'),
     updateProfile: data => api.put(AUTH_URL + '/api/auth/profile/', data),
+    uploadAvatar: file => api.post(AUTH_URL + '/api/auth/profile/avatar/', imageForm(file), { timeout: 30000 }),
+    removeAvatar: () => api.delete(AUTH_URL + '/api/auth/profile/avatar/'),
     publicProfile: username => api.get(AUTH_URL + '/api/auth/users/' + userPath(username) + '/'),
     followStatus: username => api.get(AUTH_URL + '/api/auth/users/' + userPath(username) + '/follow-status/'),
     toggleFollow: username => api.post(AUTH_URL + '/api/auth/users/' + userPath(username) + '/follow/', {}),
@@ -118,6 +125,8 @@ export const postAPI = {
     updateDraft: (id, data) => api.patch(drafts + id + '/', data),
     deleteDraft: id => api.delete(drafts + id + '/'),
     publishDraft: (id, data) => api.post(drafts + id + '/publish/', data),
+    uploadImage: file => api.post(posts + 'images/', imageForm(file), { timeout: 30000 }),
+    getImage: (id, signal) => api.get(posts + 'images/' + encodeURIComponent(id) + '/', { responseType: 'blob', signal }),
 }
 
 export const commentAPI = {

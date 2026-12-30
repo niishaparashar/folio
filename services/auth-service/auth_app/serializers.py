@@ -4,6 +4,7 @@ from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db import IntegrityError, transaction
 from rest_framework import serializers
 from .models import User
+from .avatar_views import avatar_url_for
 
 
 class RegisterSerializer(serializers.ModelSerializer):
@@ -45,12 +46,16 @@ class RegisterSerializer(serializers.ModelSerializer):
 
 
 class UserSerializer(serializers.ModelSerializer):
+    avatar_url = serializers.SerializerMethodField()
     bio = serializers.CharField(max_length=3000, allow_blank=True, allow_null=True, required=False)
 
     class Meta:
         model = User
-        fields = ['id', 'email', 'username', 'display_name', 'bio', 'created_at']
-        read_only_fields = ['id', 'email', 'username', 'created_at']
+        fields = ['id', 'email', 'username', 'display_name', 'bio', 'created_at', 'avatar_url']
+        read_only_fields = ['id', 'email', 'username', 'created_at', 'avatar_url']
+
+    def get_avatar_url(self, user):
+        return avatar_url_for(user)
 
 
 class LoginSerializer(serializers.Serializer):

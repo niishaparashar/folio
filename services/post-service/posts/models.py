@@ -1,3 +1,5 @@
+import uuid
+
 from django.db import models
 
 
@@ -29,6 +31,16 @@ class Post(models.Model):
 
     def __str__(self):
         return self.title
+
+
+class PostImage(models.Model):
+    # Images are private to their uploader until referenced by one of their
+    # published posts. Deleting/editing a post removes only the association.
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    owner_id = models.IntegerField(db_index=True)
+    data = models.BinaryField()
+    created_at = models.DateTimeField(auto_now_add=True)
+    posts = models.ManyToManyField(Post, related_name='images', blank=True)
 
 
 class Draft(models.Model):

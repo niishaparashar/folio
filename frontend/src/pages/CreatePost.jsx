@@ -5,6 +5,7 @@ import { useAuth } from '../context/AuthContext'
 import { getSession } from '../api/session'
 import { draftKey, readDraftBackup, writeEditorBackup, stampDraft, removeDraftBackup, clearDraftCopies } from '../api/draftStorage'
 import ResearchBrief from '../components/folio/ResearchBrief'
+import DraftImagePreview from '../components/folio/DraftImagePreview'
 import './EditorialWorkspace.css'
 
 function CreatePost() {
@@ -24,6 +25,9 @@ const trustedSourceUrl = value => {
     } catch { return null }
 }
 const fromRemote = data => ({ title: data.title || '', content: data.content || '', tags: (data.tags || []).join(', ') })
+const imagePathPattern = /^\/api\/posts\/images\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\/$/i
+const imageMarkdownPattern = /!\[[^\]\r\n]*\]\(\/api\/posts\/images\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\/\)/gi
+const imageIds = value => [...new Set([...value.matchAll(imageMarkdownPattern)].map(match => match[1].toLowerCase()))]
 
 function Editor({ userId, sessionId, postId, routeDraftId }) {
     const editing = Boolean(postId)
@@ -53,6 +57,12 @@ function Editor({ userId, sessionId, postId, routeDraftId }) {
     const [researchError, setResearchError] = useState('')
     const [error, setError] = useState('')
     const textareaRef = useRef(null)
+    const imageInputRef = useRef(null)
+    const imageUploading = useRef(false)
+    const [imageLoading, setImageLoading] = useState(false)
+    const [imageError, setImageError] = useState('')
+    const [imageStatus, setImageStatus] = useState('')
+    const attachedImages = imageIds(content)
     const navigate = useNavigate()
 
     useEffect(() => {
@@ -142,6 +152,57 @@ function Editor({ userId, sessionId, postId, routeDraftId }) {
         }, 0)
     }
 
+    const uploadImage = async file => {
+        if (!file || imageUploading.current || publishing.current) return
+        setImageError('')
+        setImageStatus('')
+        if (file.size > 5 * 1024 * 1024) {
+            setImageError('Choose a JPEG, PNG or WebP image up to 5 MB.')
+            return
+        }
+        const current = latest.current.content
+        const position = textareaRef.current?.selectionEnd ?? current.length
+        const referenceLength = '\n\n![Image](/api/posts/images/00000000-0000-0000-0000-000000000000/)\n\n'.length
+        if (current.length + referenceLength > 100000) {
+            setImageError('Make a little room in the article before inserting an image.')
+            return
+        }
+        imageUploading.current = true
+        setImageLoading(true)
+        try {
+            const { data } = await postAPI.uploadImage(file)
+            if (!mounted.current || getSession()?.id !== sessionId) return
+            if (typeof data.url !== 'string' || !imagePathPattern.test(data.url)) throw new Error('Invalid image URL')
+            const reference = `\n\n![Image](${data.url})\n\n`
+            const latestContent = latest.current.content
+            const at = latestContent === current ? position : latestContent.length
+            if (latestContent.length + reference.length > 100000) {
+                setImageError('The article is at its character limit; remove some text before adding the image.')
+                return
+            }
+            setContent(latestContent.slice(0, at) + reference + latestContent.slice(at))
+            setImageStatus('Image added. Edit its alt text in the Markdown if you like.')
+            setTimeout(() => {
+                if (mounted.current && textareaRef.current) {
+                    textareaRef.current.focus()
+                    textareaRef.current.setSelectionRange(at + reference.length, at + reference.length)
+                }
+            }, 0)
+        } catch (err) {
+            if (mounted.current) setImageError(errorMessage(err, 'Could not upload the image.'))
+        } finally {
+            imageUploading.current = false
+            if (mounted.current) setImageLoading(false)
+        }
+    }
+
+    const removeImage = id => {
+        const next = latest.current.content.replace(imageMarkdownPattern, (reference, matchedId) =>
+            matchedId.toLowerCase() === id ? '' : reference)
+        setContent(next)
+        setImageStatus('Image removed from this article.')
+    }
+
     const toolbarButtons = [
         { label: 'B', title: 'Bold', before: '**', after: '**', style: { fontWeight: 'bold' } },
         { label: 'I', title: 'Italic', before: '*', after: '*', style: { fontStyle: 'italic' } },
@@ -203,7 +264,7 @@ function Editor({ userId, sessionId, postId, routeDraftId }) {
 
     const handleSubmit = async e => {
         e.preventDefault()
-        if (publishing.current) return
+        if (publishing.current || imageUploading.current) return
         const data = payload(latest.current)
         if (!data.title || !data.content.trim()) { setError('Title and content are required'); return }
         publishing.current = true
@@ -246,10 +307,10 @@ function Editor({ userId, sessionId, postId, routeDraftId }) {
                 </div>
                 <div className="folio-editor-top-actions" style={styles.topBarRight}>
                     {!editing && <button type="button" onClick={() => saveDraft().catch(() => {})} disabled={loading} style={styles.cancelButton}>SAVE DRAFT</button>}
-                    <button type="button" disabled={loading} onClick={() => navigate(editing ? `/posts/${postId}` : '/posts/drafts')} style={styles.cancelButton}>
+                    <button type="button" disabled={loading || imageLoading} onClick={() => navigate(editing ? `/posts/${postId}` : '/posts/drafts')} style={styles.cancelButton}>
                         CLOSE
                     </button>
-                    <button onClick={handleSubmit} style={loading ? styles.buttonDisabled : styles.button} disabled={loading}>
+                    <button onClick={handleSubmit} style={loading || imageLoading ? styles.buttonDisabled : styles.button} disabled={loading || imageLoading}>
                         {loading ? 'SAVING...' : editing ? 'SAVE CHANGES →' : 'PUBLISH →'}
                     </button>
                 </div>
@@ -281,27 +342,47 @@ function Editor({ userId, sessionId, postId, routeDraftId }) {
                                 type="button"
                                 title={btn.title}
                                 onClick={() => insertFormat(btn.before, btn.after)}
-                                disabled={loading}
+                                disabled={loading || imageLoading}
                                 style={{ ...styles.toolbarBtn, ...btn.style }}
                             >
                                 {btn.label}
                             </button>
                         ))}
+                        <input ref={imageInputRef} type="file" accept="image/jpeg,image/png,image/webp"
+                            aria-label="Upload article image" hidden
+                            onChange={event => {
+                                const file = event.target.files?.[0]
+                                event.target.value = ''
+                                if (file) uploadImage(file)
+                            }} />
+                        <button type="button" style={styles.toolbarBtn} disabled={loading || imageLoading}
+                            onClick={() => imageInputRef.current?.click()}>
+                            {imageLoading ? 'Uploading…' : '+ Image'}
+                        </button>
                     </div>
 
                     <textarea
                         ref={textareaRef}
                         value={content}
                         onChange={(e) => setContent(e.target.value)}
-                        disabled={loading}
+                        disabled={loading || imageLoading}
                         aria-label="Article content" maxLength={100000}
                         placeholder="Write your dispatch here. Use the research brief as a starting point, verify its sources and write in your own words…"
                         style={styles.textarea}
                         required
                     />
                     <p style={styles.hint}>
-                        MARKDOWN SUPPORTED · **bold** · *italic* · # Heading · - list
+                        MARKDOWN SUPPORTED · **bold** · *italic* · # Heading · - list · Images up to 5 MB
                     </p>
+                    {imageError && <p className="folio-status-error" role="alert">{imageError}</p>}
+                    {imageStatus && <p className="folio-editor-image-status" role="status">{imageStatus}</p>}
+                    {attachedImages.length > 0 && <section className="folio-editor-images" aria-label="Article images">
+                        <p style={styles.panelLabel}>ARTICLE IMAGES</p>
+                        <div className="folio-editor-image-grid">
+                            {attachedImages.map(id => <DraftImagePreview key={id} id={id}
+                                disabled={loading || imageLoading} onRemove={() => removeImage(id)} />)}
+                        </div>
+                    </section>}
                 </div>
 
                 {/* Right — AI research panel */}

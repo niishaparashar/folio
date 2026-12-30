@@ -266,3 +266,65 @@ test('research answers a direct question without mandatory headings and labels u
     await expect(answer.getByRole('link')).toHaveCount(0)
 })
 
+
+
+test('profile and article images persist, private draft media stays private until publication', async ({ page }) => {
+    test.setTimeout(60_000)
+    const suffix = Date.now().toString(36)
+    const username = `media_${suffix}`
+    const email = `media-${suffix}@example.test`
+    const password = `Folio-disposable-password-${suffix}`
+    const file = {
+        name: 'folio-test.png', mimeType: 'image/png',
+        buffer: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAIAAABLbSncAAAAFElEQVR4nGP0rl3FgA0wYRUdtBIAJOQBgk8ofKkAAAAASUVORK5CYII=', 'base64')
+    }
+
+    await page.goto('/register')
+    await page.getByLabel('Email').fill(email)
+    await page.getByLabel('Username').fill(username)
+    await page.getByLabel('Password').fill(password)
+    await page.getByRole('button', { name: /create account/i }).click()
+    await expect(page).toHaveURL(/\/login$/)
+    await page.getByLabel('Email').fill(email)
+    await page.getByLabel('Password').fill(password)
+    await page.getByRole('button', { name: /sign in/i }).click()
+    await expect(page).toHaveURL(/\/posts$/)
+
+    await page.goto(`/profile/${username}`)
+    await page.getByLabel('Upload profile picture').setInputFiles(file)
+    const avatar = page.getByRole('img', { name: `Profile picture of @${username}` })
+    await expect(avatar).toBeVisible()
+    await expect.poll(() => avatar.evaluate(img => img.complete && img.naturalWidth > 0)).toBe(true)
+    await page.reload()
+    await expect(avatar).toBeVisible()
+    await expect.poll(() => avatar.evaluate(img => img.complete && img.naturalWidth > 0)).toBe(true)
+    await expect(page.getByRole('button', { name: 'Remove photo' })).toBeVisible()
+
+    await page.goto('/posts/create')
+    await page.getByRole('textbox', { name: 'Headline' }).fill(`Image test ${suffix}`)
+    const article = page.getByRole('textbox', { name: 'Article content' })
+    await article.fill('A short article containing a real uploaded image.')
+    await page.getByLabel('Upload article image').setInputFiles(file)
+    await expect(article).toHaveValue(/!\[Image\]\(\/api\/posts\/images\/[0-9a-f-]+\/\)/i)
+    const path = (await article.inputValue()).match(/\/api\/posts\/images\/[0-9a-f-]+\//i)[0]
+    const anonymousDraftRead = await page.request.get(path)
+    expect(anonymousDraftRead.status()).toBe(404)
+    const preview = page.getByRole('img', { name: 'Uploaded article image preview' })
+    await expect(preview).toBeVisible()
+    await expect.poll(() => preview.evaluate(img => img.complete && img.naturalWidth > 0)).toBe(true)
+    await expect(page.getByText('Draft saved to Folio')).toBeVisible()
+    await page.getByRole('button', { name: 'CLOSE', exact: true }).click()
+    await expect(page).toHaveURL(/\/posts\/drafts$/)
+    await page.getByRole('link', { name: /continue writing/i }).click()
+    await expect(article).toHaveValue(new RegExp(path.replaceAll('/', '\\/')))
+    await expect(preview).toBeVisible()
+    await expect.poll(() => preview.evaluate(img => img.complete && img.naturalWidth > 0)).toBe(true)
+    await page.getByRole('button', { name: /publish/i }).click()
+    await expect(page.getByRole('heading', { name: `Image test ${suffix}` })).toBeVisible()
+    const published = page.getByRole('img', { name: 'Image', exact: true })
+    await expect(published).toBeVisible()
+    await expect.poll(() => published.evaluate(img => img.complete && img.naturalWidth > 0)).toBe(true)
+    const anonymousPublishedRead = await page.request.get(path)
+    expect(anonymousPublishedRead.status()).toBe(200)
+    expect(anonymousPublishedRead.headers()['content-type']).toContain('image/webp')
+})

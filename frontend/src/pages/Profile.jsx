@@ -1,7 +1,8 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useRef } from 'react'
 import { useParams, useNavigate, Link } from 'react-router-dom'
 import { authAPI, postAPI, errorMessage } from '../api/axios'
 import { useAuth } from '../context/AuthContext'
+import { getSession } from '../api/session'
 import BackButton from '../components/BackButton'
 import './ProfileAuth.css'
 
@@ -12,7 +13,7 @@ function Profile() {
 }
 
 function ProfileContent({ username }) {
-    const { user, updateUser } = useAuth()
+    const { user, updateUser, sessionId } = useAuth()
     const navigate = useNavigate()
     const [profile, setProfile] = useState(null)
     const [feed, setFeed] = useState(null)
@@ -36,6 +37,11 @@ function ProfileContent({ username }) {
     const [editDisplayName, setEditDisplayName] = useState('')
     const [editLoading, setEditLoading] = useState(false)
     const [editError, setEditError] = useState('')
+    const avatarInput = useRef(null)
+    const [avatarBusy, setAvatarBusy] = useState(false)
+    const [avatarError, setAvatarError] = useState('')
+    const [avatarStatus, setAvatarStatus] = useState('')
+    const [failedAvatar, setFailedAvatar] = useState(null)
 
     useEffect(() => {
         let active = true
@@ -83,6 +89,43 @@ function ProfileContent({ username }) {
         } catch (err) {
             setEditError(errorMessage(err, 'Failed to update profile.'))
         } finally { setEditLoading(false) }
+    }
+
+    const changeAvatar = async (file) => {
+        if (!file || avatarBusy || user?.username !== username) return
+        setAvatarError('')
+        setAvatarStatus('')
+        if (file.size > 5 * 1024 * 1024) {
+            setAvatarError('Choose a JPEG, PNG or WebP image up to 5 MB.')
+            return
+        }
+        setAvatarBusy(true)
+        try {
+            const { data } = await authAPI.uploadAvatar(file)
+            if (getSession()?.id !== sessionId) return
+            setProfile(prev => ({ ...prev, avatar_url: data.avatar_url }))
+            updateUser({ ...getSession()?.user, avatar_url: data.avatar_url })
+            setFailedAvatar(null)
+            setAvatarStatus('Profile photo updated.')
+        } catch (err) {
+            setAvatarError(errorMessage(err, 'Could not upload your profile photo.'))
+        } finally { setAvatarBusy(false) }
+    }
+
+    const removeAvatar = async () => {
+        if (avatarBusy || user?.username !== username) return
+        setAvatarBusy(true)
+        setAvatarError('')
+        setAvatarStatus('')
+        try {
+            await authAPI.removeAvatar()
+            if (getSession()?.id !== sessionId) return
+            setProfile(prev => ({ ...prev, avatar_url: null }))
+            updateUser({ ...getSession()?.user, avatar_url: null })
+            setAvatarStatus('Profile photo removed.')
+        } catch (err) {
+            setAvatarError(errorMessage(err, 'Could not remove your profile photo.'))
+        } finally { setAvatarBusy(false) }
     }
 
     const startEditing = () => {
@@ -192,8 +235,31 @@ function ProfileContent({ username }) {
                                 </div>
                             </div>
 
-                            <div style={styles.avatar}>
-                                {username.charAt(0).toUpperCase()}
+                            <div className="folio-profile-photo">
+                                <div style={styles.avatar}>
+                                    {profile.avatar_url && failedAvatar !== profile.avatar_url
+                                        ? <img src={profile.avatar_url} alt={`Profile picture of @${username}`}
+                                            onError={() => setFailedAvatar(profile.avatar_url)}
+                                            style={{ width: '100%', height: '100%', borderRadius: '50%', objectFit: 'cover' }} />
+                                        : username.charAt(0).toUpperCase()}
+                                </div>
+                                {isOwnProfile && <div className="folio-profile-photo-controls">
+                                    <input ref={avatarInput} type="file" accept="image/jpeg,image/png,image/webp"
+                                        aria-label="Upload profile picture" hidden
+                                        onChange={event => {
+                                            const file = event.target.files?.[0]
+                                            event.target.value = ''
+                                            if (file) changeAvatar(file)
+                                        }} />
+                                    <button type="button" style={styles.editBtn} disabled={avatarBusy}
+                                        onClick={() => avatarInput.current?.click()}>
+                                        {avatarBusy ? 'Updating…' : profile.avatar_url ? 'Change photo' : 'Upload photo'}
+                                    </button>
+                                    {profile.avatar_url && <button type="button" disabled={avatarBusy} className="folio-photo-remove" onClick={removeAvatar}>Remove photo</button>}
+                                    <span className="folio-photo-status">JPEG, PNG or WebP · up to 5 MB</span>
+                                </div>}
+                                {avatarError && <p className="folio-status-error" role="alert">{avatarError}</p>}
+                                {avatarStatus && <p className="folio-photo-status" role="status">{avatarStatus}</p>}
                             </div>
                         </div>
                     )}
