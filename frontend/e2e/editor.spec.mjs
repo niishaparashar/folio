@@ -27,23 +27,69 @@ test('register, sign in, recover a saved draft, publish, edit, and search', asyn
     await page.getByRole('button', { name: 'AI Research' }).click()
     await expect(page.getByText(/AI research is not configured/)).toBeVisible()
     // The real research surface renders substantive paragraphs with only retrieved source links.
-    await page.route('**/api/ai/generate-blog/', route => route.fulfill({
-        status: 200, contentType: 'application/json',
-        body: JSON.stringify({topic: 'Urban trees', content: '### Overview\n\nUrban trees provide shade.',
-            generation: 'model', disclaimer: 'AI synthesis, not a fact-check.',
-            sections: [{title: 'Overview', paragraphs: [{text: 'Urban trees provide shade and may reduce local temperatures.', source_ids: [1]}]}],
-            sources: [{id: 1, title: 'Urban tree', url: 'https://en.wikipedia.org/?curid=587',
-                provider: 'Wikipedia', kind: 'Encyclopedia introduction', description: 'Background.', evidence_available: true},
-                {id: 2, title: 'Title only', url: 'https://doi.org/10.1234/titleonly',
-                    provider: 'Crossref', kind: 'Scholarly metadata', description: 'Publication record.', evidence_available: false}],
-            warnings: []}),
-    }))
+    let researchRequests = 0
+    let sourceRequests = 0
+    await page.route('**/api/ai/generate-blog/', route => {
+        researchRequests++
+        return route.fulfill({
+            status: 200, contentType: 'application/json',
+            body: JSON.stringify({topic: 'Urban trees', content: '### Overview\n\nUrban trees provide shade.',
+                generation: 'model', disclaimer: 'AI synthesis, not a fact-check.',
+                sections: [{title: 'Overview', paragraphs: [{text: 'Urban trees provide shade and may reduce local temperatures.', source_ids: [1]}]}],
+                sources: [{id: 1, title: 'Urban tree', url: 'https://en.wikipedia.org/?curid=587',
+                    provider: 'Wikipedia', kind: 'Encyclopedia introduction', description: 'Background.', evidence_available: true},
+                    {id: 2, title: 'Title only', url: 'https://doi.org/10.1234/titleonly',
+                        provider: 'Crossref', kind: 'Scholarly metadata', description: 'Publication record.', evidence_available: false}],
+                warnings: []}),
+        })
+    })
     await page.getByRole('button', { name: 'AI Research' }).click()
     await expect(page.getByText(/RESEARCH BRIEF · URBAN TREES/)).toBeVisible()
     await expect(page.getByTestId('research-brief').getByText(/Urban trees provide shade/)).toBeVisible()
     await expect(page.getByRole('link', { name: 'Source 1: Urban tree' })).toHaveAttribute('href', 'https://en.wikipedia.org/?curid=587')
     await expect(page.getByRole('link', { name: 'Source 2: Title only' })).toHaveCount(0)
     await expect(page.getByText(/Reading list only/)).toBeVisible()
+    await page.route('**/api/ai/research-sources/', route => {
+        sourceRequests++
+        return route.fulfill({
+            status: 200, contentType: 'application/json',
+            body: JSON.stringify({ topic: 'Urban trees', disclaimer: 'Source metadata.',
+                sources: [{ title: 'Independent urban tree source', url: 'https://en.wikipedia.org/wiki/Urban_tree',
+                    provider: 'Wikipedia', kind: 'Background', description: 'Independent result.' }] }),
+        })
+    })
+    const researchHeader = page.getByRole('button', { name: /RESEARCH BRIEF · URBAN TREES/i })
+    const sourceHeader = page.getByRole('button', { name: /Source results · Urban trees/i })
+    const brief = page.getByTestId('research-brief')
+    const independentLink = page.getByRole('link', { name: 'Independent urban tree source' })
+
+    await page.getByRole('button', { name: 'Find Sources' }).click()
+    await expect(independentLink).toBeVisible()
+    await expect(brief).toBeHidden()
+    await expect(researchHeader).toHaveAttribute('aria-expanded', 'false')
+    await expect(sourceHeader).toHaveAttribute('aria-expanded', 'true')
+
+    await page.getByRole('button', { name: 'AI Research' }).click()
+    await expect(brief).toBeVisible()
+    await expect(independentLink).toBeHidden()
+    await expect(sourceHeader).toHaveAttribute('aria-expanded', 'false')
+    await expect(researchHeader).toHaveAttribute('aria-expanded', 'true')
+
+    await sourceHeader.click()
+    await expect(independentLink).toBeVisible()
+    await expect(brief).toBeHidden()
+    await researchHeader.click()
+    await expect(brief).toBeVisible()
+    await expect(independentLink).toBeHidden()
+    await page.getByRole('button', { name: 'Find Sources' }).click()
+    await expect(independentLink).toBeVisible()
+    await expect(brief).toBeHidden()
+    expect(researchRequests).toBe(1)
+    expect(sourceRequests).toBe(1)
+    await sourceHeader.click()
+    await expect(independentLink).toBeHidden()
+    await expect(brief).toBeHidden()
+    await page.unroute('**/api/ai/research-sources/')
     await page.unroute('**/api/ai/generate-blog/')
 
     await page.getByRole('textbox', { name: 'Headline' }).fill(headline)

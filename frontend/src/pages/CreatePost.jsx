@@ -43,7 +43,7 @@ function Editor({ userId, sessionId, postId, routeDraftId }) {
     const [aiResult, setAiResult] = useState(null)
     const [aiTitle, setAiTitle] = useState('')
     const [aiDisclaimer, setAiDisclaimer] = useState('')
-    const [showAiPanel, setShowAiPanel] = useState(false)
+    const [activePanel, setActivePanel] = useState(null)
     const [sources, setSources] = useState(null)
     const [sourcesLoading, setSourcesLoading] = useState(false)
     const [sourcesError, setSourcesError] = useState('')
@@ -154,17 +154,21 @@ function Editor({ userId, sessionId, postId, routeDraftId }) {
 
     const handleGenerate = async () => {
         const trimmed = topic.trim()
+        setActivePanel('research')
         if (aiLoading) return
         if (!trimmed) { setResearchError('Enter a topic to research'); return }
+        // Reopen an existing brief without spending another AI request.
+        if (activePanel !== 'research' && aiResult && aiTitle === trimmed) {
+            setResearchError('')
+            return
+        }
         setAiLoading(true)
         setResearchError('')
-        setShowAiPanel(false)
         try {
             const response = await aiAPI.generateBlog(trimmed)
             if (response.data.content) {
                 setAiResult(response.data)
                 setAiTitle(trimmed)
-                setShowAiPanel(true)
                 setAiDisclaimer(response.data.disclaimer || 'Check the original sources before citing.')
             } else {
                 setResearchError('AI returned no content. Try a different topic.')
@@ -178,7 +182,13 @@ function Editor({ userId, sessionId, postId, routeDraftId }) {
 
     const findSources = async () => {
         const trimmed = topic.trim()
+        setActivePanel('sources')
+        if (sourcesLoading) return
         if (!trimmed) { setSourcesError('Enter a topic to find sources.'); return }
+        if (activePanel !== 'sources' && sources?.topic === trimmed) {
+            setSourcesError('')
+            return
+        }
         setSourcesLoading(true)
         setSourcesError('')
         setSources(null)
@@ -311,55 +321,71 @@ function Editor({ userId, sessionId, postId, routeDraftId }) {
                         />
                         <div style={styles.aiActions} data-testid="research-actions">
                             <button type="button" onClick={handleGenerate}
-                                style={aiLoading ? styles.aiButtonDisabled : styles.aiButton}
-                                disabled={aiLoading}>
+                                style={aiLoading && activePanel === 'research' ? styles.aiButtonDisabled : activePanel === 'sources' ? { ...styles.aiButton, ...styles.aiButtonSecondary } : styles.aiButton}
+                                disabled={aiLoading && activePanel === 'research'}
+                                aria-pressed={activePanel === 'research'}>
                                 {aiLoading ? 'Researching…' : 'AI Research'}
                             </button>
-                            <button type="button" onClick={findSources} disabled={sourcesLoading}
-                                style={sourcesLoading ? styles.aiButtonDisabled : { ...styles.aiButton, ...styles.aiButtonSecondary }}>
+                            <button type="button" onClick={findSources} disabled={sourcesLoading && activePanel === 'sources'}
+                                aria-pressed={activePanel === 'sources'}
+                                style={sourcesLoading && activePanel === 'sources' ? styles.aiButtonDisabled : activePanel === 'sources' ? styles.aiButton : { ...styles.aiButton, ...styles.aiButtonSecondary }}>
                                 {sourcesLoading ? 'Finding sources…' : 'Find Sources'}
                             </button>
                         </div>
                     </div>
-                    {researchError && <p className="folio-status-error" role="alert">{researchError}</p>}
-                    {sourcesError && <p className="folio-status-error" role="alert">{sourcesError}</p>}
+                    {activePanel === 'research' && researchError && <p className="folio-status-error" role="alert">{researchError}</p>}
+                    {activePanel === 'sources' && sourcesError && <p className="folio-status-error" role="alert">{sourcesError}</p>}
                     {sources && <section className="folio-research-sources">
-                        <h3>Source results · {sources.topic}</h3>
-                        <p>{sources.disclaimer}</p>
-                        {sources.warnings?.map(warning => <p key={warning} role="status">{warning}</p>)}
-                        {sources.sources?.length ? <ul>{sources.sources.map(source => {
-                            const href = trustedSourceUrl(source.url)
-                            return <li key={source.url}>
-                                {href ? <a href={href} target="_blank" rel="noopener noreferrer">{source.title}</a> : <span>{source.title}</span>}
-                                <small>{[source.provider, source.kind].filter(Boolean).join(' · ')}</small>
-                                {source.description && <p>{source.description}</p>}
-                            </li>
-                        })}</ul> : <p>No matching sources found. Try different search terms.</p>}
+                        <button type="button" style={styles.resultToggle}
+                            aria-expanded={activePanel === 'sources'} aria-controls="independent-source-results"
+                            onClick={() => setActivePanel(current => current === 'sources' ? null : 'sources')}>
+                            <span>Source results · {sources.topic}</span>
+                            <span aria-hidden="true">{activePanel === 'sources' ? '−' : '+'}</span>
+                        </button>
+                        <div id="independent-source-results" hidden={activePanel !== 'sources'}>
+                            <p>{sources.disclaimer}</p>
+                            {sources.warnings?.map(warning => <p key={warning} role="status">{warning}</p>)}
+                            {sources.sources?.length ? <ul>{sources.sources.map(source => {
+                                const href = trustedSourceUrl(source.url)
+                                return <li key={source.url}>
+                                    {href ? <a href={href} target="_blank" rel="noopener noreferrer">{source.title}</a> : <span>{source.title}</span>}
+                                    <small>{[source.provider, source.kind].filter(Boolean).join(' · ')}</small>
+                                    {source.description && <p>{source.description}</p>}
+                                </li>
+                            })}</ul> : <p>No matching sources found. Try different search terms.</p>}
+                        </div>
                     </section>}
-                    {aiLoading && (
-                        <div style={styles.aiLoading}>
-                            <p style={styles.aiLoadingText}>Researching {topic}...</p>
+                    {activePanel === 'sources' && sourcesLoading && (
+                        <div style={styles.aiLoading} role="status">
+                            <p style={styles.aiLoadingText}>Finding sources...</p>
+                        </div>
+                    )}
+                    {activePanel === 'research' && aiLoading && (
+                        <div style={styles.aiLoading} role="status">
+                            <p style={styles.aiLoadingText}>Researching...</p>
                         </div>
                     )}
 
-                    {showAiPanel && !aiLoading && (
+                    {aiResult && (
                         <div style={styles.aiResult}>
-                            <div style={styles.aiResultHeader}>
-                                <span style={styles.aiResultTitle}>{aiResult?.generation === 'sources_only' ? 'SOURCE MATERIAL' : 'RESEARCH BRIEF'} · {aiTitle.toUpperCase()}</span>
-                                <button onClick={() => setShowAiPanel(false)} style={styles.closeBtn}>✕</button>
-                            </div>
-                            <div style={styles.aiResultBody}>
-                                {aiResult && <ResearchBrief result={aiResult} />}
-                            </div>
-                            <div style={styles.aiResultFooter}>
-                                <p style={styles.aiWarning}>
-                                    {aiDisclaimer}
-                                </p>
+                            <button type="button" style={{ ...styles.aiResultHeader, ...styles.resultToggle }}
+                                aria-expanded={activePanel === 'research'} aria-controls="ai-research-results"
+                                onClick={() => setActivePanel(current => current === 'research' ? null : 'research')}>
+                                <span style={styles.aiResultTitle}>{aiResult.generation === 'sources_only' ? 'SOURCE MATERIAL' : 'RESEARCH BRIEF'} · {aiTitle.toUpperCase()}</span>
+                                <span aria-hidden="true">{activePanel === 'research' ? '−' : '+'}</span>
+                            </button>
+                            <div id="ai-research-results" hidden={activePanel !== 'research' || aiLoading}>
+                                <div style={styles.aiResultBody}>
+                                    <ResearchBrief result={aiResult} />
+                                </div>
+                                <div style={styles.aiResultFooter}>
+                                    <p style={styles.aiWarning}>{aiDisclaimer}</p>
+                                </div>
                             </div>
                         </div>
                     )}
 
-                    {!showAiPanel && !aiLoading && (
+                    {!aiResult && !sources && !aiLoading && !sourcesLoading && (
                         <div style={styles.aiEmpty}>
                             <p style={styles.aiEmptyText}>
                                 Research a topic to get started.<br />A cited research brief appears here.
@@ -623,7 +649,7 @@ const styles = {
         fontFamily: 'DM Sans, sans-serif',
     },
     aiResult: {
-        flex: 1,
+        flex: '0 0 auto',
         border: '1px solid rgba(255,255,255,0.08)',
         overflow: 'hidden',
         display: 'flex',
@@ -640,16 +666,23 @@ const styles = {
     aiResultTitle: {
         fontSize: 9,
         letterSpacing: '0.2em',
-        color: 'rgba(255,255,255,0.4)',
+        color: '#d1d5db',
         fontFamily: 'monospace',
     },
-    closeBtn: {
-        background: 'none',
-        border: 'none',
+    resultToggle: {
+        width: '100%',
+        display: 'flex',
+        gap: 10,
+        justifyContent: 'space-between',
+        alignItems: 'center',
+        textAlign: 'left',
+        background: 'transparent',
+        border: 0,
+        color: '#e8e6e1',
         cursor: 'pointer',
-        fontSize: 12,
-        color: 'rgba(255,255,255,0.25)',
-        padding: 0,
+        padding: '10px 14px',
+        fontWeight: 600,
+        fontSize: 13,
     },
     aiResultBody: {
         padding: '16px',
