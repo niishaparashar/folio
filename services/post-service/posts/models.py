@@ -1,6 +1,7 @@
 import uuid
 
 from django.db import models
+from .previews import article_preview
 
 
 class Tag(models.Model):
@@ -18,6 +19,8 @@ class Post(models.Model):
     author_username = models.CharField(max_length=50)
     title = models.CharField(max_length=255)
     content = models.TextField()
+    excerpt = models.CharField(max_length=181, blank=True, default='')
+    preview_image_id = models.UUIDField(null=True, blank=True, editable=False)
     tags = models.ManyToManyField(Tag, related_name='posts', blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
@@ -28,6 +31,12 @@ class Post(models.Model):
             models.Index(fields=['-created_at', '-id'], name='post_feed_order_idx'),
             models.Index(fields=['author_username', '-created_at', '-id'], name='post_author_feed_idx'),
         ]
+
+    def save(self, *args, **kwargs):
+        # Published content is immutable; derive the preview when first saved.
+        if self._state.adding:
+            self.excerpt, self.preview_image_id = article_preview(self.content)
+        super().save(*args, **kwargs)
 
     def __str__(self):
         return self.title

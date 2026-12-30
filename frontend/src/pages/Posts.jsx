@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { postAPI, errorMessage } from '../api/axios'
 import { useAuth } from '../context/AuthContext'
+import PostPreview from '../components/PostPreview'
 import './Posts.css'
 
 function Posts() {
@@ -144,12 +145,12 @@ function Posts() {
                                         })}
                                     </span>
                                 </div>
-                                <h2 style={index === 0 && query.page === 1 ? styles.cardTitleLarge : styles.cardTitle}>
-                                    {post.title}
-                                </h2>
-                                <p style={styles.excerpt}>
-                                    {post.excerpt}
-                                </p>
+                                <PostPreview post={post}>
+                                    <h2 style={index === 0 && query.page === 1 ? styles.cardTitleLarge : styles.cardTitle}>
+                                        {post.title}
+                                    </h2>
+                                    {post.excerpt && <p style={styles.excerpt}>{post.excerpt}</p>}
+                                </PostPreview>
                                 {!!post.tags?.length && <div className="folio-tags">{post.tags.map(tag => (
                                     <button key={tag} type="button" onClick={() => { setTagInput(tag); setQuery(prev => ({ ...prev, tag, page: 1 })) }}>{tag}</button>
                                 ))}</div>}

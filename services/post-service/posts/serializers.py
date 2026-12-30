@@ -2,6 +2,7 @@ from django.db import transaction
 from rest_framework import serializers
 from .models import Draft, Post, Tag
 from .image_assets import sync_post_images
+from .previews import article_preview
 
 
 MAX_CONTENT_LENGTH = 100_000
@@ -102,10 +103,17 @@ class PostSerializer(serializers.ModelSerializer):
 
 class PostListSerializer(PostSerializer):
     excerpt = serializers.CharField(read_only=True)
+    thumbnail_url = serializers.SerializerMethodField()
+
+    def get_thumbnail_url(self, obj):
+        # Only show an uploaded image actually associated with this public post.
+        if obj.has_preview_image:
+            return f'/api/posts/images/{obj.preview_image_id}/'
+        return None
 
     class Meta(PostSerializer.Meta):
         fields = [
-            'id', 'author_id', 'author_username', 'title', 'excerpt', 'tags',
+            'id', 'author_id', 'author_username', 'title', 'excerpt', 'thumbnail_url', 'tags',
             'likes_count', 'is_liked', 'created_at', 'updated_at',
         ]
 
@@ -120,3 +128,13 @@ class DraftSerializer(serializers.ModelSerializer):
         model = Draft
         fields = ['id', 'title', 'content', 'tags', 'created_at', 'updated_at']
         read_only_fields = ['id', 'created_at', 'updated_at']
+
+
+class DraftListSerializer(DraftSerializer):
+    excerpt = serializers.SerializerMethodField()
+
+    class Meta(DraftSerializer.Meta):
+        fields = DraftSerializer.Meta.fields + ['excerpt']
+
+    def get_excerpt(self, obj):
+        return article_preview(obj.content, limit=150)[0]

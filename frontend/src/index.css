@@ -130,3 +130,34 @@ button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visib
 .folio-research-sources li { border-top: 1px solid #444; margin-top: 12px; padding-top: 10px; }
 .folio-research-sources a { color: #eee; text-decoration: underline; }
 .folio-research-sources small { display: block; color: #aaa; }
+
+/* Editorial feed: clean excerpt with an optional, compact image thumbnail. */
+.folio-preview-row {
+    display: flex;
+    align-items: flex-start;
+    gap: 24px;
+}
+.folio-preview-text {
+    flex: 1;
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+.folio-preview-thumbnail {
+    flex: 0 0 132px;
+    width: 132px;
+    margin: 2px 0 17px;
+    aspect-ratio: 4 / 3;
+    overflow: hidden;
+    border-radius: 4px;
+    background: #1b1918;
+}
+.folio-preview-thumbnail img {
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+}
+@media (max-width: 600px) {
+    .folio-preview-row { gap: 12px; }
+    .folio-preview-thumbnail { flex-basis: 84px; width: 84px; }
+}

@@ -90,6 +90,44 @@ class PostAPITests(TestCase):
         self.login_as()
         self.assertFalse(self.client.get('/api/posts/', {'author': 'owner'}).data['results'][0]['is_liked'])
 
+    def test_feed_preview_strips_markdown_and_shows_only_published_image(self):
+        self.login_as(self.owner)
+        image = PostImage.objects.create(owner_id=1, data=b'test')
+        path = f'/api/posts/images/{image.pk}/'
+        content = f'![Image]({path})\n\n# Heading\n\n**Bold** and *italic* [label](https://example.org).\n\n- List item'
+        draft = self.client.post('/api/posts/drafts/', {'title': 'Preview test', 'content': content}, format='json')
+        self.assertEqual(draft.status_code, 201, draft.data)
+        self.assertEqual(self.client.get('/api/posts/drafts/').data[0]['excerpt'],
+                         'Heading Bold and italic label. List item')
+        self.assertEqual(self.client.get('/api/posts/', {'search': 'Preview test'}).data['count'], 0)
+        published = self.client.post(f"/api/posts/drafts/{draft.data['id']}/publish/", {}, format='json')
+        self.assertEqual(published.status_code, 201, published.data)
+        self.login_as()
+        item = self.client.get('/api/posts/', {'search': 'Preview test'}).data['results'][0]
+        self.assertEqual(item['excerpt'], 'Heading Bold and italic label. List item')
+        self.assertEqual(item['thumbnail_url'], path)
+        self.assertEqual(self.client.get(f"/api/posts/{published.data['id']}/").data['content'], content)
+        no_image = Post.objects.create(author_id=1, author_username='owner', title='External image',
+                                       content='![External](https://example.org/image.png)\n\nText')
+        item = self.client.get('/api/posts/', {'search': no_image.title}).data['results'][0]
+        self.assertEqual(item['excerpt'], 'Text')
+        self.assertIsNone(item['thumbnail_url'])
+
+    def test_preview_backfill_preserves_existing_post_content_and_timestamps(self):
+        from importlib import import_module
+        from types import SimpleNamespace
+        from django.apps import apps
+
+        post = Post.objects.create(author_id=1, author_username='owner',
+                                   title='Existing article', content='# Existing heading\n\n**Old text**')
+        Post.objects.filter(pk=post.pk).update(excerpt='', preview_image_id=None)
+        migration = import_module('posts.migrations.0006_post_preview')
+        migration.populate_previews(apps, SimpleNamespace(connection=connection))
+        original = (post.content, post.updated_at)
+        post.refresh_from_db()
+        self.assertEqual(post.excerpt, 'Existing heading Old text')
+        self.assertEqual((post.content, post.updated_at), original)
+
     def test_feed_query_count_does_not_scale_per_post(self):
         for i in range(30):
             p = Post.objects.create(author_id=1, author_username='owner', title=str(i), content='x' * 800)

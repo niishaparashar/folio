@@ -68,7 +68,7 @@ function DraftsList({ userId }) {
                     : drafts.length === 0 ? <p>No server drafts yet.</p>
                     : drafts.map(draft => <article key={draft.id} className="folio-draft-card">
                         <h2>{draft.title || 'Untitled dispatch'}</h2>
-                        <p>{draft.content.slice(0, 150) || 'Empty draft'}</p>
+                        <p>{draft.excerpt || (draft.content ? 'Media or formatted draft' : 'Empty draft')}</p>
                         <small>Updated {new Date(draft.updated_at).toLocaleString()}</small>
                         <div className="folio-actions">
                             <Link className="folio-workspace-action folio-workspace-action-primary" to={'/posts/drafts/' + draft.id}>Continue writing →</Link>
