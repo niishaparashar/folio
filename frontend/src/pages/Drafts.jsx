@@ -3,6 +3,7 @@ import { Link, useNavigate } from 'react-router-dom'
 import { postAPI, errorMessage } from '../api/axios'
 import { useAuth } from '../context/AuthContext'
 import { draftKey, readDraftBackup, clearDraftCopies } from '../api/draftStorage'
+import './EditorialWorkspace.css'
 
 export default function Drafts() {
     const { user, sessionId } = useAuth()
@@ -48,27 +49,33 @@ function DraftsList({ userId }) {
         finally { setBusy(false) }
     }
 
-    return <main className="folio-draft-list">
-        <Link to="/posts" className="folio-link-button">← The Observer</Link>
-        <h1>Your drafts</h1>
-        <p>Private dispatches, visible only to your account.</p>
-        <div className="folio-actions">
-            <button disabled={busy} onClick={newDraft}>New dispatch</button>
-            <Link className="folio-link-button" to="/posts/create">{local ? 'Resume local editor' : 'Open local editor'}</Link>
-        </div>
-        {local?.pending && <p role="status">A local recovery copy has unsynced changes. Open the local editor to resume.</p>}
-        {actionError && <p className="folio-status-error" role="alert">{actionError}</p>}
-        {error ? <div role="alert"><p className="folio-status-error">{error}</p><button onClick={() => { setError(''); setDrafts(null); setRevision(prev => prev + 1) }}>Retry</button></div>
-            : drafts === null ? <p>Loading drafts…</p>
-            : drafts.length === 0 ? <p>No server drafts yet.</p>
-            : drafts.map(draft => <article key={draft.id} className="folio-draft-card">
-                <h2>{draft.title || 'Untitled dispatch'}</h2>
-                <p>{draft.content.slice(0, 150) || 'Empty draft'}</p>
-                <small>Updated {new Date(draft.updated_at).toLocaleString()}</small>
-                <div className="folio-actions">
-                    <Link to={'/posts/drafts/' + draft.id}>Continue writing →</Link>
-                    <button disabled={busy} onClick={() => discard(draft.id)}>Delete draft</button>
+    return <main className="folio-draft-list folio-drafts-page">
+        <div className="folio-drafts-shell">
+            <Link to="/posts" className="folio-link-button folio-workspace-action">← The Observer</Link>
+            <header className="folio-drafts-heading">
+                <h1>Your drafts</h1>
+                <p>Private dispatches, visible only to your account.</p>
+                <div className="folio-actions folio-drafts-primary-actions">
+                    <button className="folio-workspace-action folio-workspace-action-primary" disabled={busy} onClick={newDraft}>New dispatch</button>
+                    <Link className="folio-link-button folio-workspace-action" to="/posts/create">{local ? 'Resume local editor' : 'Open local editor'}</Link>
                 </div>
-            </article>)}
+            </header>
+            <section className="folio-drafts-content">
+                {local?.pending && <p role="status">A local recovery copy has unsynced changes. Open the local editor to resume.</p>}
+                {actionError && <p className="folio-status-error" role="alert">{actionError}</p>}
+                {error ? <div role="alert"><p className="folio-status-error">{error}</p><button className="folio-workspace-action" onClick={() => { setError(''); setDrafts(null); setRevision(prev => prev + 1) }}>Retry</button></div>
+                    : drafts === null ? <p>Loading drafts…</p>
+                    : drafts.length === 0 ? <p>No server drafts yet.</p>
+                    : drafts.map(draft => <article key={draft.id} className="folio-draft-card">
+                        <h2>{draft.title || 'Untitled dispatch'}</h2>
+                        <p>{draft.content.slice(0, 150) || 'Empty draft'}</p>
+                        <small>Updated {new Date(draft.updated_at).toLocaleString()}</small>
+                        <div className="folio-actions">
+                            <Link className="folio-workspace-action folio-workspace-action-primary" to={'/posts/drafts/' + draft.id}>Continue writing →</Link>
+                            <button className="folio-workspace-action folio-draft-delete" disabled={busy} onClick={() => discard(draft.id)}>Delete draft</button>
+                        </div>
+                    </article>)}
+            </section>
+        </div>
     </main>
 }
