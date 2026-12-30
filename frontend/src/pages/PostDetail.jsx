@@ -5,6 +5,7 @@ import ReactMarkdown from 'react-markdown'
 
 import { useAuth } from '../context/AuthContext'
 import BackButton from '../components/BackButton'
+import './PostDetail.css'
 import { postAPI, commentAPI, aiAPI, errorMessage } from '../api/axios'
 
 function PostDetail() {
@@ -110,7 +111,9 @@ function PostDetailContent({ id }) {
             <div aria-hidden style={styles.grain} />
 
             <div style={styles.container}>
-                <BackButton />
+                <div className="folio-post-detail-back">
+                    <BackButton />
+                </div>
 
                 {/* Post */}
                 <div style={styles.post}>

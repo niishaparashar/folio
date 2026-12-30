@@ -3,11 +3,14 @@ import { test, expect } from '@playwright/test'
 test.use({ baseURL: 'http://127.0.0.1:5173', viewport: { width: 1280, height: 900 } })
 
 test('register, sign in, recover a saved draft, publish, edit, and search', async ({ page }) => {
+    test.setTimeout(60_000)
     const suffix = Date.now().toString(36)
     const email = `ui-${suffix}@example.test`
     const password = `Folio-disposable-password-${suffix}`
     const headline = `Browser smoke ${suffix}`
-    const content = 'Good engineering requires care and clear thinking. I found that small tests make changes safer. This dispatch records a simple observation about debugging and learning from production incidents.'
+    const paragraph = 'Good engineering requires care and clear thinking. I found that small tests make changes safer. This dispatch records a simple observation about debugging and learning from production incidents.'
+    const content = (paragraph + '\n\n').repeat(150).trim()
+    expect(content.length).toBeGreaterThan(20_000)
 
     await page.goto('/register')
     await page.getByLabel('Email').fill(email)
@@ -151,6 +154,11 @@ test('register, sign in, recover a saved draft, publish, edit, and search', asyn
     await expect(page.getByTestId('human-score')).toBeVisible()
     await expect(page.getByTestId('ai-score')).toBeVisible()
     await expect(page.getByTestId('analysis-criterion')).toHaveCount(6)
+    await expect(page.getByText(new RegExp(`^${content.split(/\s+/).length} words ·`))).toBeVisible()
+    const back = page.locator('.folio-post-detail-back').getByRole('button', { name: /Back/i })
+    await expect(back).toBeInViewport()
+    const backPosition = await back.boundingBox()
+    expect(backPosition.y).toBeLessThan(120)
     const human = parseInt(await page.getByTestId('human-score').innerText())
     const ai = parseInt(await page.getByTestId('ai-score').innerText())
     expect(human + ai).toBe(100)
@@ -164,11 +172,21 @@ test('register, sign in, recover a saved draft, publish, edit, and search', asyn
     await page.getByLabel('Search posts').fill(headline)
     await page.getByRole('button', { name: 'Search', exact: true }).click()
     await expect(page.getByRole('heading', { name: headline + ' revised' })).toBeVisible()
+    await page.locator('article').filter({ hasText: headline + ' revised' }).getByRole('link', { name: /read more/i }).click()
+    await page.getByRole('button', { name: /analyze writing style/i }).scrollIntoViewIfNeeded()
+    await expect(back).toBeInViewport()
+    await page.setViewportSize({ width: 390, height: 844 })
+    await page.getByRole('button', { name: /analyze writing style/i }).scrollIntoViewIfNeeded()
+    await expect(back).toBeInViewport()
+    expect((await back.boundingBox()).y).toBeLessThan(150)
+    await back.click()
+    await expect(page).toHaveURL(/\/posts$/)
 })
 
 test('landing analyzer sample restores the six score breakdown', async ({ page }) => {
     await page.goto('/#analyzer')
     const demo = page.locator('#analyzer')
+    await expect(demo.getByLabel('Your writing sample')).toHaveAttribute('maxlength', '100000')
     await demo.getByRole('button', { name: /use sample text/i }).scrollIntoViewIfNeeded()
     await demo.getByRole('button', { name: /use sample text/i }).click()
     await expect(demo.getByTestId('human-score')).toBeVisible()

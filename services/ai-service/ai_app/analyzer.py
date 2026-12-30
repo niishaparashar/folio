@@ -6,7 +6,8 @@ import unicodedata
 
 from .style_scores import original_style_scores
 
-MAX_CONTENT_LENGTH = 20_000
+# Match the article/draft content cap so a whole published post can be analyzed.
+MAX_CONTENT_LENGTH = 100_000
 MIN_CONTENT_LENGTH = 50
 MIN_WORDS = 10
 DISCLAIMER = (
@@ -23,7 +24,9 @@ FILLER_PHRASES = (
 )
 PERSONAL_PRONOUNS = {"i", "me", "my", "mine", "myself", "we", "us", "our", "ours", "ourselves"}
 WORD_PATTERN = re.compile(r"[^\W\d_]+(?:['’][^\W\d_]+)*", flags=re.UNICODE)
-SENTENCE_PATTERN = re.compile(r"[.!?]+(?:[\s\"”’]+|$)|\n{2,}")
+# A delimiter run can only match as a whole. Avoid retrying at every position
+# of a long punctuation run that is not followed by whitespace.
+SENTENCE_PATTERN = re.compile(r"(?<![.!?])[.!?]+(?:[\s\"”’]+|$)|\n{2,}")
 PUNCTUATION_TYPES = {".", ",", ";", ":", "?", "!", "—", "…"}
 
 
