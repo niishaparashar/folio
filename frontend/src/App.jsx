@@ -1,4 +1,4 @@
-import { Routes, Route, Navigate, useLocation } from 'react-router-dom'
+import { Routes, Route, Navigate, useLocation, useParams } from 'react-router-dom'
 import { lazy, Suspense } from 'react'
 import { useAuth } from './context/AuthContext'
 import Navbar from './components/Navbar'
@@ -14,6 +14,11 @@ const LandingPage = lazy(() => import('./pages/LandingPage'))
 const ProtectedRoute = ({ children }) => {
     const { token, user } = useAuth()
     return token && user ? children : <Navigate replace to="/login" />
+}
+
+function PublishedPostRedirect() {
+    const { id } = useParams()
+    return <Navigate replace to={`/posts/${id}`} />
 }
 
 function App() {
@@ -32,7 +37,7 @@ function App() {
                 <Route path="/profile/:username" element={<Profile />} />
                 <Route path="/posts/drafts" element={<ProtectedRoute><Drafts /></ProtectedRoute>} />
                 <Route path="/posts/drafts/:draftId" element={<ProtectedRoute><CreatePost /></ProtectedRoute>} />
-                <Route path="/posts/:id/edit" element={<ProtectedRoute><CreatePost /></ProtectedRoute>} />
+                <Route path="/posts/:id/edit" element={<PublishedPostRedirect />} />
                 <Route
                     path="/posts/create"
                     element={

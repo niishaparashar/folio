@@ -9,9 +9,9 @@ import DraftImagePreview from '../components/folio/DraftImagePreview'
 import './EditorialWorkspace.css'
 
 function CreatePost() {
-    const { id, draftId } = useParams()
+    const { draftId } = useParams()
     const { user, sessionId } = useAuth()
-    return <Editor key={JSON.stringify([id, draftId, sessionId])} userId={user.id} sessionId={sessionId} postId={id} routeDraftId={draftId} />
+    return <Editor key={JSON.stringify([draftId, sessionId])} userId={user.id} sessionId={sessionId} routeDraftId={draftId} />
 }
 
 const payload = data => ({
@@ -29,9 +29,8 @@ const imagePathPattern = /^\/api\/posts\/images\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f
 const imageMarkdownPattern = /!\[[^\]\r\n]*\]\(\/api\/posts\/images\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\/\)/gi
 const imageIds = value => [...new Set([...value.matchAll(imageMarkdownPattern)].map(match => match[1].toLowerCase()))]
 
-function Editor({ userId, sessionId, postId, routeDraftId }) {
-    const editing = Boolean(postId)
-    const backupKey = draftKey(userId, editing ? 'post:' + postId : routeDraftId ? 'draft:' + routeDraftId : 'new')
+function Editor({ userId, sessionId, routeDraftId }) {
+    const backupKey = draftKey(userId, routeDraftId ? 'draft:' + routeDraftId : 'new')
     const [initialBackup] = useState(() => readDraftBackup(backupKey))
     const [document, setDocument] = useState(() => initialBackup || { title: '', content: '', tags: '' })
     const { title, content, tags } = document
@@ -41,7 +40,7 @@ function Editor({ userId, sessionId, postId, routeDraftId }) {
     const dirty = useRef(Boolean(initialBackup?.pending))
     const publishing = useRef(false)
     const mounted = useRef(true)
-    const [ready, setReady] = useState(!postId && !routeDraftId && !initialBackup?.draftId)
+    const [ready, setReady] = useState(!routeDraftId && !initialBackup?.draftId)
     const [loadError, setLoadError] = useState('')
     const [saveStatus, setSaveStatus] = useState(initialBackup?.pending ? 'Recovered local copy' : '')
     const [topic, setTopic] = useState('')
@@ -71,15 +70,10 @@ function Editor({ userId, sessionId, postId, routeDraftId }) {
     }, [])
 
     useEffect(() => {
-        if (!postId && !draftId.current) return
+        if (!draftId.current) return
         const controller = new AbortController()
-        const request = postId ? postAPI.getPost(postId, controller.signal) : postAPI.getDraft(draftId.current, controller.signal)
-        request.then(({ data }) => {
+        postAPI.getDraft(draftId.current, controller.signal).then(({ data }) => {
             if (controller.signal.aborted) return
-            if (postId && data.author_id !== userId) {
-                setLoadError('You can only edit your own post.')
-                return
-            }
             const initial = initialBackup?.pending ? initialBackup : fromRemote(data)
             latest.current = initial
             setDocument(initial)
@@ -90,7 +84,7 @@ function Editor({ userId, sessionId, postId, routeDraftId }) {
             }
         })
         return () => controller.abort()
-    }, [postId, userId, initialBackup])
+    }, [userId, initialBackup])
 
     function change(field, value) {
         const next = stampDraft({ ...latest.current, [field]: value })
@@ -130,10 +124,10 @@ function Editor({ userId, sessionId, postId, routeDraftId }) {
     }, [backupKey, userId, sessionId])
 
     useEffect(() => {
-        if (!ready || editing || !dirty.current) return
+        if (!ready || !dirty.current) return
         const timer = setTimeout(() => saveDraft().catch(() => {}), 700)
         return () => clearTimeout(timer)
-    }, [document, ready, editing, saveDraft])
+    }, [document, ready, saveDraft])
 
     const insertFormat = (before, after = '') => {
         const textarea = textareaRef.current
@@ -275,14 +269,13 @@ function Editor({ userId, sessionId, postId, routeDraftId }) {
             // recreate or overwrite a draft after publication.
             await queue.current.catch(() => {})
             if (getSession()?.id !== sessionId) throw new Error('Session ended. Your draft was retained.')
-            const response = editing ? await postAPI.updatePost(postId, data)
-                : draftId.current ? await postAPI.publishDraft(draftId.current, data) : await postAPI.createPost(data)
+            const response = draftId.current ? await postAPI.publishDraft(draftId.current, data) : await postAPI.createPost(data)
             dirty.current = false
             removeDraftBackup(backupKey)
             if (draftId.current) clearDraftCopies(userId, draftId.current)
             navigate(`/posts/${response.data.id}`)
         } catch (err) {
-            setError(errorMessage(err, editing ? 'Failed to update this post.' : 'Failed to publish. Your draft has been retained.'))
+            setError(errorMessage(err, 'Failed to publish. Your draft has been retained.'))
         } finally {
             publishing.current = false
             setLoading(false)
@@ -303,15 +296,15 @@ function Editor({ userId, sessionId, postId, routeDraftId }) {
             <div className="folio-editor-top" style={styles.topBar}>
                 <div style={styles.masthead}>
                     <span style={styles.mastheadTitle}>Folio</span>
-                    <span style={styles.mastheadSub}> · {editing ? "edit dispatch" : "draft dispatch"}</span>
+                    <span style={styles.mastheadSub}> · draft dispatch</span>
                 </div>
                 <div className="folio-editor-top-actions" style={styles.topBarRight}>
-                    {!editing && <button type="button" onClick={() => saveDraft().catch(() => {})} disabled={loading} style={styles.cancelButton}>SAVE DRAFT</button>}
-                    <button type="button" disabled={loading || imageLoading} onClick={() => navigate(editing ? `/posts/${postId}` : '/posts/drafts')} style={styles.cancelButton}>
+                    <button type="button" onClick={() => saveDraft().catch(() => {})} disabled={loading} style={styles.cancelButton}>SAVE DRAFT</button>
+                    <button type="button" disabled={loading || imageLoading} onClick={() => navigate('/posts/drafts')} style={styles.cancelButton}>
                         CLOSE
                     </button>
                     <button onClick={handleSubmit} style={loading || imageLoading ? styles.buttonDisabled : styles.button} disabled={loading || imageLoading}>
-                        {loading ? 'SAVING...' : editing ? 'SAVE CHANGES →' : 'PUBLISH →'}
+                        {loading ? 'SAVING...' : 'PUBLISH →'}
                     </button>
                 </div>
             </div>

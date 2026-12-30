@@ -84,16 +84,8 @@ class PostSerializer(serializers.ModelSerializer):
         sync_post_images(post)
         return post
 
-    @transaction.atomic
     def update(self, instance, validated_data):
-        tags = validated_data.pop('tags', None)
-        content_changed = 'content' in validated_data and validated_data['content'] != instance.content
-        post = super().update(instance, validated_data)
-        if tags is not None:
-            self._set_tags(post, tags)
-        if content_changed:
-            sync_post_images(post)
-        return post
+        raise serializers.ValidationError('Published posts cannot be edited.')
 
     def get_likes_count(self, obj):
         if hasattr(obj, 'likes_count'):

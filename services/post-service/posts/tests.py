@@ -11,7 +11,7 @@ from rest_framework.test import APIClient
 from rest_framework_simplejwt.tokens import AccessToken
 
 from .image_assets import MAX_IMAGE_BYTES
-from .models import Draft, Like, Notification, Post, PostImage
+from .models import Draft, Like, Notification, Post, PostImage, Tag
 
 
 def token(user_id, username):
@@ -34,29 +34,30 @@ class PostAPITests(TestCase):
     def login_as(self, access=None):
         self.client.credentials(**({'HTTP_AUTHORIZATION': f'Bearer {access}'} if access else {}))
 
-    def test_anonymous_mutations_return_401_and_other_users_cannot_edit(self):
+    def test_anonymous_deletion_returns_401_and_other_users_cannot_delete(self):
         url = f'/api/posts/{self.post.pk}/'
         self.assertEqual(self.client.delete(url).status_code, 401)
-        self.assertEqual(self.client.patch(url, {'title': 'Unauthorised'}, format='json').status_code, 401)
         self.login_as(self.reader)
         self.assertEqual(self.client.delete(url).status_code, 403)
-        self.assertEqual(self.client.patch(url, {'title': 'Unauthorised'}, format='json').status_code, 403)
         self.post.refresh_from_db()
         self.assertEqual(self.post.title, 'Database internals')
 
-    def test_owner_edit_and_delete_preserve_author_identity(self):
-        self.login_as(self.owner)
+    def test_published_post_is_immutable_for_every_account_but_owner_can_delete(self):
         url = f'/api/posts/{self.post.pk}/'
-        response = self.client.patch(url, {
-            'title': 'New title', 'content': 'Updated article',
-            'tags': ['Python', '  python ', 'Systems'],
-            'author_id': 99, 'author_username': 'impostor',
-        }, format='json')
-        self.assertEqual(response.status_code, 200, response.data)
-        self.assertEqual(response.data['author_id'], 1)
-        self.assertEqual(response.data['author_username'], 'owner')
-        self.assertEqual(response.data['tags'], ['python', 'systems'])
-        self.assertEqual(response.data['content'], 'Updated article')
+        original_content = self.post.content
+        changes = {'title': 'New title', 'content': 'Updated article',
+                   'tags': ['Python'], 'author_id': 99, 'author_username': 'impostor'}
+        for account in (self.owner, self.reader):
+            self.login_as(account)
+            self.assertEqual(self.client.patch(url, changes, format='json').status_code, 405)
+            self.assertEqual(self.client.put(url, changes, format='json').status_code, 405)
+        self.post.refresh_from_db()
+        self.assertEqual(self.post.title, 'Database internals')
+        self.assertEqual(self.post.content, original_content)
+        self.assertEqual(self.post.author_id, 1)
+        self.assertEqual(self.post.author_username, 'owner')
+        self.assertFalse(self.post.tags.exists())
+        self.login_as(self.owner)
         self.assertEqual(self.client.delete(url).status_code, 204)
         self.assertFalse(Post.objects.filter(pk=self.post.pk).exists())
 
@@ -65,10 +66,7 @@ class PostAPITests(TestCase):
             Post.objects.create(author_id=2, author_username='reader',
                                 title=f'Sample {i}', content='x' * 1000)
         Like.objects.create(post=self.post, user_id=2)
-        self.login_as(self.owner)
-        response = self.client.patch(f'/api/posts/{self.post.pk}/',
-                                     {'tags': ['Database', 'Systems']}, format='json')
-        self.assertEqual(response.status_code, 200, response.data)
+        self.post.tags.set([Tag.objects.create(name='database'), Tag.objects.create(name='systems')])
         self.login_as(self.reader)
         response = self.client.get('/api/posts/', {'page_size': 10})
         self.assertEqual(response.status_code, 200, response.data)
@@ -316,7 +314,7 @@ class PostImageAPITests(TestCase):
         ]}, format='multipart').status_code, 400)
         self.assertEqual(self.client.post(self.upload_url, {'image': 'abc'}, format='json').status_code, 415)
 
-    def test_draft_privacy_publish_edit_delete_and_republish(self):
+    def test_draft_privacy_publish_immutable_and_delete_last_reference(self):
         self.login_as(self.owner)
         uploaded = self.upload().data
         url = uploaded['url']
@@ -334,15 +332,16 @@ class PostImageAPITests(TestCase):
         self.assert_public(url)
         detail = f'/api/posts/{published.data["id"]}/'
         self.login_as(self.owner)
-        self.assertEqual(self.client.patch(detail, {'title': 'Edited'}, format='json').status_code, 200)
+        self.assertEqual(self.client.patch(detail, {'title': 'Edited'}, format='json').status_code, 405)
+        self.assertEqual(self.client.patch(detail, {'content': 'Text only'}, format='json').status_code, 405)
         self.assert_public(url)
         self.login_as(self.owner)
-        self.assertEqual(self.client.patch(detail, {'content': 'Text only'}, format='json').status_code, 200)
-        self.assert_private(url)
-        self.assertEqual(self.client.patch(detail, {'content': content}, format='json').status_code, 200)
-        self.assert_public(url)
-        self.login_as(self.owner)
+        second = self.create_post(content, title='Second article')
+        self.assertEqual(second.status_code, 201, second.data)
         self.assertEqual(self.client.delete(detail).status_code, 204)
+        self.assert_public(url)
+        self.login_as(self.owner)
+        self.assertEqual(self.client.delete(f'/api/posts/{second.data["id"]}/').status_code, 204)
         self.assert_private(url)
 
     def test_multiple_owned_posts_and_foreign_public_links_do_not_transfer_association(self):
@@ -391,7 +390,7 @@ class PostImageAPITests(TestCase):
         changed = self.client.patch(f'/api/posts/{original.data["id"]}/', {
             'title': 'Not saved', 'content': content, 'tags': ['failed-tag'],
         }, format='json')
-        self.assertEqual(changed.status_code, 400, changed.data)
+        self.assertEqual(changed.status_code, 405, changed.data)
         unchanged = Post.objects.get(pk=original.data['id'])
         self.assertEqual(unchanged.title, 'Unchanged')
         self.assertEqual(unchanged.content, 'Original content')
