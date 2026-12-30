@@ -32,28 +32,31 @@ export default function WritingAnalysisResults({ result }) {
                 </>
             )}
             <p style={styles.stats}>{result.word_count} words · {result.sentence_count} estimated sentences</p>
-            {criteria.length > 0 && (
-                <div style={styles.metrics} aria-label="Six criterion scores">
-                    {criteria.map(([key, criterion]) => {
-                        const percent = Math.round(criterion.score * 100)
-                        return (
-                            <div key={key} style={styles.metric} data-testid="analysis-criterion">
-                                <div style={styles.metricHeader}>
-                                    <span style={styles.metricLabel}>{criterion.label}</span>
-                                    <span style={styles.detail}>Weight {criterion.weight}% · <strong style={styles.metricScore}>{percent}%</strong></span>
-                                </div>
-                                <div role="meter" aria-label={criterion.label} aria-valuemin={0} aria-valuemax={100} aria-valuenow={percent} style={styles.track}>
-                                    <div style={{ ...styles.fill, width: `${percent}%` }} />
-                                </div>
-                                <p style={styles.metricDesc}>{criterion.description}</p>
-                            </div>
-                        )
-                    })}
-                </div>
-            )}
-            <p style={styles.disclaimer}>{result.disclaimer}</p>
-            <details style={styles.details}>
-                <summary style={styles.summary}>View descriptive metrics and revision suggestions</summary>
+            <p style={styles.disclaimer}>Style heuristics, not probabilities of authorship or measures of AI-written text.</p>
+            <details style={styles.details} data-testid="analysis-details">
+                <summary style={styles.summary}>View scoring details and metrics</summary>
+                {criteria.length > 0 && (
+                    <>
+                        <p style={styles.sectionLabel}>Six scoring criteria</p>
+                        <div style={styles.metrics} aria-label="Six criterion scores">
+                            {criteria.map(([key, criterion]) => {
+                                const percent = Math.round(criterion.score * 100)
+                                return (
+                                    <div key={key} style={styles.metric} data-testid="analysis-criterion">
+                                        <div style={styles.metricHeader}>
+                                            <span style={styles.metricLabel}>{criterion.label}</span>
+                                            <span style={styles.detail}>Weight {criterion.weight}% · <strong style={styles.metricScore}>{percent}%</strong></span>
+                                        </div>
+                                        <div role="meter" aria-label={criterion.label} aria-valuemin={0} aria-valuemax={100} aria-valuenow={percent} style={styles.track}>
+                                            <div style={{ ...styles.fill, width: `${percent}%` }} />
+                                        </div>
+                                    </div>
+                                )
+                            })}
+                        </div>
+                    </>
+                )}
+                <p style={styles.sectionLabel}>Descriptive metrics</p>
                 <dl style={styles.metrics}>
                     {Object.entries(result.metrics || {}).map(([key, metric]) => (
                         <div key={key} style={styles.metric}>
@@ -61,11 +64,9 @@ export default function WritingAnalysisResults({ result }) {
                                 <dt style={styles.metricLabel}>{metric.label}</dt>
                                 <dd style={{ ...styles.metricScore, margin: 0 }}>{formatMetric(metric)}</dd>
                             </div>
-                            <dd style={styles.metricDesc}>{metric.description}</dd>
                         </div>
                     ))}
                 </dl>
-                {!!result.suggestions?.length && <ul style={styles.suggestions}>{result.suggestions.map(suggestion => <li key={suggestion}>{suggestion}</li>)}</ul>}
             </details>
         </div>
     )
@@ -81,7 +82,7 @@ const styles = {
     splitBar: { display: 'flex', height: 9, borderRadius: 5, overflow: 'hidden', background: '#404040' },
     verdict: { color: '#f3eee6', fontSize: 14, fontWeight: 600, margin: '10px 0 6px' },
     stats: { color: '#c4bfb6', fontSize: 12, margin: '0 0 16px' },
-    metrics: { display: 'grid', gap: 13, margin: '12px 0' },
+    metrics: { display: 'grid', gap: 0, margin: '4px 0 16px' },
     metric: { padding: '10px 0', borderTop: '1px solid #414141' },
     metricHeader: { display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' },
     metricLabel: { color: '#f0eae1', fontSize: 14, fontWeight: 600 },
@@ -89,9 +90,8 @@ const styles = {
     metricScore: { color: '#f0eae1', fontFamily: 'monospace', fontSize: 14 },
     track: { height: 6, borderRadius: 3, overflow: 'hidden', background: '#49443c', margin: '7px 0 4px' },
     fill: { height: '100%', borderRadius: 3, background: '#4ade80' },
-    metricDesc: { color: '#c4bfb6', fontSize: 13, margin: '3px 0 0' },
-    disclaimer: { color: '#ddd6ca', fontSize: 12, border: '1px solid #4a4a4a', background: '#191817', padding: 12, margin: '12px 0 16px', borderRadius: 4 },
-    details: { color: '#d2cbbf', fontSize: 13 },
-    summary: { cursor: 'pointer', color: '#f3eee6', textDecoration: 'underline' },
-    suggestions: { color: '#ddd6ca', paddingLeft: 20, marginTop: 12, lineHeight: 1.7 },
+    sectionLabel: { color: '#c3bcb2', fontSize: 12, fontWeight: 600, marginTop: 18 },
+    disclaimer: { color: '#c4bfb6', fontSize: 12, margin: '10px 0 16px' },
+    details: { color: '#d2cbbf', fontSize: 13, borderTop: '1px solid #3c3935', paddingTop: 12 },
+    summary: { cursor: 'pointer', color: '#f3eee6', fontSize: 13, fontWeight: 600, padding: '8px 0' },
 }
