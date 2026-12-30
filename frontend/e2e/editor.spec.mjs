@@ -90,3 +90,44 @@ test('landing analyzer sample restores the six score breakdown', async ({ page }
     const ai = parseInt(await demo.getByTestId('ai-score').innerText())
     expect(human + ai).toBe(100)
 })
+
+
+test('research answers a direct question without mandatory headings and labels unsourced knowledge', async ({ page }) => {
+    const suffix = Date.now().toString(36)
+    const email = `answer-${suffix}@example.test`
+    const password = `Folio-disposable-password-${suffix}`
+    await page.goto('/register')
+    await page.getByLabel('Email').fill(email)
+    await page.getByLabel('Username').fill(`answer_${suffix}`)
+    await page.getByLabel('Password').fill(password)
+    await page.getByRole('button', { name: /create account/i }).click()
+    await expect(page).toHaveURL(/\/login$/)
+    await page.getByLabel('Email').fill(email)
+    await page.getByLabel('Password').fill(password)
+    await page.getByRole('button', { name: /sign in/i }).click()
+    await expect(page).toHaveURL(/\/posts$/)
+
+    const question = 'What is a mutex?'
+    const paragraph = 'A mutex is a mutual exclusion lock.'
+    await page.route('**/api/ai/generate-blog/', route => {
+        expect(route.request().postDataJSON()).toEqual({ topic: question })
+        return route.fulfill({
+            status: 200, contentType: 'application/json',
+            body: JSON.stringify({
+                topic: question, content: paragraph, generation: 'model',
+                verification: 'unverified_model_knowledge',
+                disclaimer: 'Model knowledge is not supported by retrieved evidence.',
+                sections: [{ title: '', paragraphs: [{ text: paragraph, source_ids: [] }] }],
+                sources: [], warnings: [],
+            }),
+        })
+    })
+    await page.goto('/posts/create')
+    await page.getByRole('textbox', { name: 'Research topic' }).fill(question)
+    await page.getByRole('button', { name: 'AI Research' }).click()
+    const answer = page.getByTestId('research-brief')
+    await expect(answer.getByText(paragraph, { exact: false })).toBeVisible()
+    await expect(answer.getByText('(Model knowledge; not sourced.)', { exact: true })).toBeVisible()
+    await expect(answer.getByRole('heading')).toHaveCount(0)
+    await expect(answer.getByRole('link')).toHaveCount(0)
+})

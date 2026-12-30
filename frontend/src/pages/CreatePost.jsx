@@ -295,7 +295,7 @@ function Editor({ userId, sessionId, postId, routeDraftId }) {
                 <div style={styles.aiPanel}>
                     <p style={styles.panelLabel}>AI RESEARCH DESK</p>
                     <p style={styles.aiDesc}>
-                        AI Research retrieves source excerpts and synthesizes a factual brief with clickable citations. Find Sources returns links alone. Only your research topic is sent to Wikipedia and Crossref; the topic and excerpts go to Groq, not your article.
+                        Ask a question or enter a topic. AI Research answers directly with relevant clickable citations when available and labels unsourced model knowledge. Find Sources returns links alone. Only the entered question or topic is sent to Wikipedia and Crossref; it and retrieved excerpts go to Groq, not your article.
                     </p>
 
                     <div style={styles.aiControls}>
@@ -306,7 +306,7 @@ function Editor({ userId, sessionId, postId, routeDraftId }) {
                             onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); handleGenerate() } }}
                             maxLength={200}
                             aria-label="Research topic"
-                            placeholder="e.g. History of the printing press"
+                            placeholder="e.g. How did the printing press change Europe?"
                             style={styles.aiInput}
                         />
                         <div style={styles.aiActions} data-testid="research-actions">
