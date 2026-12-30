@@ -1,15 +1,15 @@
 from collections.abc import Mapping
 from django.db import transaction
-from django.db.models import BooleanField, Case, Count, Exists, IntegerField, OuterRef, Q, Subquery, Value, When
-from django.db.models.functions import Coalesce, Concat, Length, Substr
+from django.db.models import BooleanField, Count, Exists, IntegerField, OuterRef, Q, Subquery, Value
+from django.db.models.functions import Coalesce
 from django.shortcuts import get_object_or_404
 from rest_framework import status
 from rest_framework.decorators import api_view, permission_classes
 from rest_framework.pagination import PageNumberPagination
 from rest_framework.permissions import IsAuthenticated, AllowAny, IsAuthenticatedOrReadOnly
 from rest_framework.response import Response
-from .models import Draft, Post, Like, Notification
-from .serializers import DraftSerializer, PostSerializer, PostListSerializer, normalize_tag
+from .models import Draft, Post, PostImage, Like, Notification
+from .serializers import DraftListSerializer, DraftSerializer, PostSerializer, PostListSerializer, normalize_tag
 
 
 class FeedPagination(PageNumberPagination):
@@ -50,12 +50,11 @@ def get_posts(request):
         posts = posts.annotate(matches_tag=Exists(tag_match)).filter(
             Q(title__icontains=search) | Q(content__icontains=search) | Q(matches_tag=True)
         )
-    # Return only a bounded excerpt; the full article is never loaded into Python for the feed.
-    posts = posts.alias(content_length=Length('content')).annotate(
-        excerpt=Case(
-            When(content_length__gt=180, then=Concat(Substr('content', 1, 180), Value('…'))),
-            default=Substr('content', 1, 180),
-        )
+    # The preview is derived at publication; no full content or image bytes in feed rows.
+    posts = posts.annotate(
+        has_preview_image=Exists(PostImage.objects.filter(
+            pk=OuterRef('preview_image_id'), posts=OuterRef('pk'),
+        )),
     ).defer('content').order_by('-created_at', '-id')
     paginator = FeedPagination()
     page = paginator.paginate_queryset(posts, request)
@@ -93,7 +92,7 @@ def drafts(request):
     owned = Draft.objects.filter(author_id=int(request.user.id))
     if request.method == 'GET':
         # A bounded list of the most recently edited drafts; users can delete old drafts.
-        return Response(DraftSerializer(owned[:50], many=True).data)
+        return Response(DraftListSerializer(owned[:50], many=True).data)
     if owned.count() >= 50:
         return Response({'error': 'Draft limit reached. Publish or delete an existing draft.'},
                         status=status.HTTP_409_CONFLICT)

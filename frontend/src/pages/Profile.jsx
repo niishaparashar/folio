@@ -2,6 +2,7 @@ import { useState, useEffect, useRef } from 'react'
 import { useParams, useNavigate, Link } from 'react-router-dom'
 import { authAPI, postAPI, errorMessage } from '../api/axios'
 import { useAuth } from '../context/AuthContext'
+import PostPreview from '../components/PostPreview'
 import { getSession } from '../api/session'
 import BackButton from '../components/BackButton'
 import './ProfileAuth.css'
@@ -301,10 +302,10 @@ function ProfileContent({ username }) {
                                         })}
                                     </span>
                                 </div>
-                                <h3 style={styles.cardTitle}>{post.title}</h3>
-                                <p style={styles.excerpt}>
-                                    {post.excerpt}
-                                </p>
+                                <PostPreview post={post}>
+                                    <h3 style={styles.cardTitle}>{post.title}</h3>
+                                    {post.excerpt && <p style={styles.excerpt}>{post.excerpt}</p>}
+                                </PostPreview>
                                 {!!post.tags?.length && <div className="folio-tags">{post.tags.map(tag => <button key={tag} onClick={() => { setTagInput(tag); setQuery(prev => ({ ...prev, tag, page: 1 })) }}>{tag}</button>)}</div>}
                                 <div style={styles.cardFooter}>
                                     <Link
