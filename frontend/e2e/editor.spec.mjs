@@ -33,13 +33,10 @@ test('register, sign in, recover a saved draft, publish, edit, and search', asyn
         researchRequests++
         return route.fulfill({
             status: 200, contentType: 'application/json',
-            body: JSON.stringify({topic: 'Urban trees', content: '### Overview\n\nUrban trees provide shade.',
+            body: JSON.stringify({topic: 'Urban trees', content: 'Urban trees provide shade. [1](<https://en.wikipedia.org/?curid=587>)\n\n## Where trees help\n\n- Planting location matters.\n\n[Invented link](https://invented.example)',
                 generation: 'model', disclaimer: 'AI synthesis, not a fact-check.',
-                sections: [{title: 'Overview', paragraphs: [{text: 'Urban trees provide shade and may reduce local temperatures.', source_ids: [1]}]}],
                 sources: [{id: 1, title: 'Urban tree', url: 'https://en.wikipedia.org/?curid=587',
-                    provider: 'Wikipedia', kind: 'Encyclopedia introduction', description: 'Background.', evidence_available: true},
-                    {id: 2, title: 'Title only', url: 'https://doi.org/10.1234/titleonly',
-                        provider: 'Crossref', kind: 'Scholarly metadata', description: 'Publication record.', evidence_available: false}],
+                    provider: 'Wikipedia', kind: 'Encyclopedia introduction', description: 'Background.', evidence_available: true}],
                 warnings: []}),
         })
     })
@@ -47,8 +44,10 @@ test('register, sign in, recover a saved draft, publish, edit, and search', asyn
     await expect(page.getByText(/RESEARCH BRIEF · URBAN TREES/)).toBeVisible()
     await expect(page.getByTestId('research-brief').getByText(/Urban trees provide shade/)).toBeVisible()
     await expect(page.getByRole('link', { name: 'Source 1: Urban tree' })).toHaveAttribute('href', 'https://en.wikipedia.org/?curid=587')
-    await expect(page.getByRole('link', { name: 'Source 2: Title only' })).toHaveCount(0)
-    await expect(page.getByText(/Reading list only/)).toBeVisible()
+    await expect(page.getByRole('link', { name: 'Invented link' })).toHaveCount(0)
+    await expect(page.getByText('Invented link', { exact: true })).toBeVisible()
+    await expect(page.getByRole('heading', { name: 'Where trees help' })).toBeVisible()
+    await expect(page.getByTestId('research-brief').getByRole('listitem').filter({ hasText: 'Planting location matters.' })).toBeVisible()
     await page.route('**/api/ai/research-sources/', route => {
         sourceRequests++
         return route.fulfill({
@@ -153,17 +152,16 @@ test('research answers a direct question without mandatory headings and labels u
     await page.getByRole('button', { name: /sign in/i }).click()
     await expect(page).toHaveURL(/\/posts$/)
 
-    const question = 'What is a mutex?'
-    const paragraph = 'A mutex is a mutual exclusion lock.'
+    const question = 'why did companies shifting to post quantum encrption'
+    const paragraph = 'Companies are moving to post-quantum cryptography to prepare for future quantum threats.'
     await page.route('**/api/ai/generate-blog/', route => {
         expect(route.request().postDataJSON()).toEqual({ topic: question })
         return route.fulfill({
             status: 200, contentType: 'application/json',
             body: JSON.stringify({
-                topic: question, content: paragraph, generation: 'model',
+                topic: question, content: paragraph + '\n\n**Harvest now, decrypt later** is another reason to prepare early.', generation: 'model',
                 verification: 'unverified_model_knowledge',
-                disclaimer: 'Model knowledge is not supported by retrieved evidence.',
-                sections: [{ title: '', paragraphs: [{ text: paragraph, source_ids: [] }] }],
+                disclaimer: 'AI-generated answer from model knowledge; no retrieved sources cited.',
                 sources: [], warnings: [],
             }),
         })
@@ -173,7 +171,9 @@ test('research answers a direct question without mandatory headings and labels u
     await page.getByRole('button', { name: 'AI Research' }).click()
     const answer = page.getByTestId('research-brief')
     await expect(answer.getByText(paragraph, { exact: false })).toBeVisible()
-    await expect(answer.getByText('(Model knowledge; not sourced.)', { exact: true })).toBeVisible()
+    await expect(page.getByText('AI-generated answer from model knowledge; no retrieved sources cited.', { exact: true })).toBeVisible()
+    await expect(answer.getByText('Harvest now, decrypt later', { exact: true })).toBeVisible()
+    await expect(answer.getByText(/Sources cited in this answer/)).toHaveCount(0)
     await expect(answer.getByRole('heading')).toHaveCount(0)
     await expect(answer.getByRole('link')).toHaveCount(0)
 })

@@ -23,14 +23,11 @@ EVIDENCE = [
      "provider": "Crossref", "kind": "Scholarly metadata", "description": "Journal article, 2024.",
      "evidence": ""},
 ]
-RESEARCH = {"sections": [
-    {"title": "", "paragraphs": [
-        {"text": "Urban trees provide shade and can reduce temperatures in built-up areas.", "source_ids": [1]},
-    ]},
-    {"title": "Where planting helps most", "paragraphs": [
-        {"text": "Urban vegetation has different effects depending on where trees are planted.", "source_ids": [1]},
-    ]},
-]}
+RESEARCH = (
+    "Urban trees provide shade and can reduce temperatures in built-up areas. [[source:1]]\n\n"
+    "## Where planting helps most\n\n"
+    "- The cooling effect varies depending on where trees are planted. [[source:1]]"
+)
 
 
 class StyleMetricTests(SimpleTestCase):
@@ -108,40 +105,28 @@ class AiEndpointTests(SimpleTestCase):
 
     @patch("ai_app.views.Groq")
     @patch.dict(os.environ, {"GROQ_API_KEY": "disposable-test", "GROQ_MODEL": ""})
-    def test_research_answers_question_directly_with_adaptive_structure(self, groq):
+    def test_research_returns_the_model_answer_without_structured_output(self, groq):
         self.authenticate()
         create = groq.return_value.chat.completions.create
-        create.return_value = SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(content=json.dumps(RESEARCH)))])
+        create.return_value = SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(content=RESEARCH))])
         question = "How do urban trees reduce city temperatures?"
         response = self.client.post("/api/ai/generate-blog/", {"topic": question}, format="json")
         self.assertEqual(response.status_code, 200)
         payload = response.json()
         self.assertEqual(payload["verification"], "source_linked_not_fact_checked")
-        self.assertIn("not an independent fact-check", payload["disclaimer"])
-        self.assertTrue(payload["content"].startswith("Urban trees provide shade"))
-        self.assertIn("### Where planting helps most", payload["content"])
-        self.assertNotIn("### Overview", payload["content"])
-        self.assertEqual(len(payload["sections"]), 2)
-        self.assertEqual(payload["sections"][0]["title"], "")
-        self.collect.assert_called_once_with(question)
-        self.assertEqual(payload["sections"][0]["paragraphs"][0]["source_ids"], [1])
-        self.assertEqual(payload["sources"][0]["url"], EVIDENCE[0]["url"])
-        self.assertFalse(payload["sources"][1]["evidence_available"])
+        self.assertEqual(payload["content"], RESEARCH.replace("[[source:1]]", "[1](<https://en.wikipedia.org/?curid=587>)"))
+        self.assertEqual([source["id"] for source in payload["sources"]], [1])
         self.assertNotIn("evidence", payload["sources"][0])
-        user_message = json.loads(create.call_args.kwargs["messages"][1]["content"])
-        self.assertEqual(user_message["topic"], question)
-        self.assertEqual([record["id"] for record in user_message["evidence"]], [1])
-        self.assertIn("Trees in urban environments", user_message["evidence"][0]["excerpt"])
-        self.assertEqual(create.call_args.kwargs["response_format"]["type"], "json_schema")
-        self.assertTrue(create.call_args.kwargs["response_format"]["json_schema"]["strict"])
-        self.assertEqual(payload["generation"], "model")
+        self.collect.assert_called_once_with(question)
+        user_message = create.call_args.kwargs["messages"][1]["content"]
+        self.assertTrue(user_message.startswith(question))
+        self.assertIn("Trees in urban environments", user_message)
+        self.assertNotIn("City trees study", user_message)
+        self.assertNotIn("response_format", create.call_args.kwargs)
+        self.assertEqual(create.call_count, 1)
         self.assertEqual(create.call_args.kwargs["model"], "openai/gpt-oss-20b")
         self.assertEqual(create.call_args.kwargs["reasoning_effort"], "low")
-        system_prompt = create.call_args.kwargs["messages"][0]["content"]
-        self.assertIn("Answer the user's exact question directly", system_prompt)
-        self.assertIn("Never impose a fixed set of headings", system_prompt)
-        schema = create.call_args.kwargs["response_format"]["json_schema"]["schema"]
-        self.assertEqual(schema["required"], ["sections"])
+        self.assertIn("Answer the user's actual question directly", create.call_args.kwargs["messages"][0]["content"])
         self.assertEqual(groq.call_args.kwargs["timeout"], 20.0)
 
     @patch("ai_app.views.Groq")
@@ -176,22 +161,9 @@ class AiEndpointTests(SimpleTestCase):
 
     @patch("ai_app.views.Groq")
     @patch.dict(os.environ, {"GROQ_API_KEY": "disposable-test"})
-    def test_research_refuses_model_citations_and_hides_provider_error(self, groq):
+    def test_research_provider_error_is_redacted(self, groq):
         self.authenticate()
         create = groq.return_value.chat.completions.create
-        fake = {"sections": RESEARCH["sections"] + [
-            {"title": "Invalid references", "paragraphs": [
-                {"text": "Invented link https://invented.example points to a non-existent study.", "source_ids": [1]},
-                {"text": "This paragraph asserts a fact without actual evidence.", "source_ids": [999]},
-            ]},
-        ]}
-        create.return_value = SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(content=json.dumps(fake)))])
-        response = self.client.post("/api/ai/generate-blog/", {"topic": "Urban trees"}, format="json")
-        self.assertEqual(response.status_code, 200)
-        self.assertEqual(response.json()["generation"], "model")
-        self.assertEqual(len(response.json()["sections"]), 2)
-        self.assertTrue(response.json()["warnings"])
-        self.assertNotIn("invented", response.content.decode())
         create.side_effect = RuntimeError("PROVIDER_SECRET")
         response = self.client.post("/api/ai/generate-blog/", {"topic": "Urban trees"}, format="json")
         self.assertEqual(response.status_code, 502)
@@ -199,77 +171,85 @@ class AiEndpointTests(SimpleTestCase):
 
     @patch("ai_app.views.Groq")
     @patch.dict(os.environ, {"GROQ_API_KEY": "disposable-test", "GROQ_MODEL": ""})
-    def test_research_retains_valid_prose_and_filters_invented_or_metadata_only_citations(self, groq):
+    def test_research_never_drops_prose_for_invalid_or_metadata_only_citations(self, groq):
         self.authenticate()
         create = groq.return_value.chat.completions.create
-        raw = json.dumps({"sections": [
-            {"title": "", "paragraphs": [
-                {"text": "Urban trees can provide shade (as explained in the source).", "source_ids": [1, 1, 999]},
-            ]},
-            {"title": "Not valid evidence", "paragraphs": [
-                {"text": "This statement relies only on a title, not a retrieved abstract.", "source_ids": [2]},
-            ]},
-            {"title": "Why shade works", "paragraphs": [
-                {"text": "Shade helps reduce direct sunlight.\nPlanting location matters.", "source_ids": [1]},
-                {"text": "Evapotranspiration is another cooling mechanism.", "source_ids": []},
-            ]},
-        ], "unexpected": "ignored"})
+        raw = "Urban trees provide shade. [[source:1]]\n\nOther context. [[source:2]]\n\nKeep this sentence. [[source:999]]"
         create.return_value = SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(content=raw))])
         result = self.client.post("/api/ai/generate-blog/", {"topic": "Urban trees"}, format="json")
         self.assertEqual(result.status_code, 200)
-        self.assertEqual(result.json()["generation"], "model")
-        self.assertEqual(len(result.json()["sections"]), 2)
-        self.assertEqual(result.json()["sections"][0]["paragraphs"][0]["source_ids"], [1])
-        self.assertIn("Shade helps reduce direct sunlight.", result.json()["content"])
-        self.assertNotIn("relies only on a title", result.json()["content"])
-        self.assertIn("Evapotranspiration is another cooling mechanism. (Model knowledge; not sourced.)", result.json()["content"])
+        content = result.json()["content"]
+        self.assertIn("Urban trees provide shade. [1](<https://en.wikipedia.org/?curid=587>)", content)
+        self.assertIn("Other context.", content)
+        self.assertIn("Keep this sentence.", content)
+        self.assertNotIn("[[source:", content)
+        self.assertEqual([source["id"] for source in result.json()["sources"]], [1])
         self.assertEqual(create.call_count, 1)
 
     @patch("ai_app.views.Groq")
     @patch.dict(os.environ, {"GROQ_API_KEY": "disposable-test"})
-    def test_research_malformed_completion_returns_sources_without_fake_brief(self, groq):
+    def test_research_empty_provider_response_returns_clear_error(self, groq):
         self.authenticate()
         create = groq.return_value.chat.completions.create
-        for raw in (None, "{truncated", "not json", json.dumps({"sections": []})):
+        for raw in (None, "", "   "):
             create.return_value = SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(content=raw))])
             response = self.client.post("/api/ai/generate-blog/", {"topic": "Urban trees"}, format="json")
-            self.assertEqual(response.status_code, 200)
-            self.assertEqual(response.json()["generation"], "sources_only")
-            self.assertEqual(response.json()["sections"], [])
-            self.assertTrue(response.json()["sources"])
-            self.assertIn("No usable answer", response.json()["content"])
-        self.assertEqual(create.call_count, 4)
+            self.assertEqual(response.status_code, 502)
+            self.assertIn("Groq returned an empty answer", response.json()["error"])
+        self.assertEqual(create.call_count, 3)
 
     @patch("ai_app.views.Groq")
     @patch.dict(os.environ, {"GROQ_API_KEY": "disposable-test", "GROQ_MODEL": "custom-model"})
-    def test_research_custom_model_keeps_json_object_compatibility(self, groq):
+    def test_research_custom_model_uses_free_text_too(self, groq):
         self.authenticate()
         create = groq.return_value.chat.completions.create
-        create.return_value = SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(content=json.dumps(RESEARCH)))])
+        create.return_value = SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(content=RESEARCH))])
         response = self.client.post("/api/ai/generate-blog/", {"topic": "Urban trees"}, format="json")
         self.assertEqual(response.status_code, 200)
-        self.assertEqual(create.call_args.kwargs["response_format"], {"type": "json_object"})
+        self.assertNotIn("response_format", create.call_args.kwargs)
 
     @patch("ai_app.views.Groq")
     @patch.dict(os.environ, {"GROQ_API_KEY": "disposable-test"})
-    def test_research_without_evidence_answers_with_explicit_model_knowledge(self, groq):
+    def test_research_exact_reported_question_survives_irrelevant_search_and_bad_citation(self, groq):
         self.authenticate()
-        self.collect.return_value = ([EVIDENCE[1]], ["Wikipedia unavailable."])
+        question = "why did companies shifting to post quantum encrption"
+        irrelevant = {
+            "id": 2, "title": "Did the Tax Cuts and Jobs Act Reduce Profit Shifting by US Companies?",
+            "url": "https://doi.org/10.1234/tax", "provider": "Crossref", "kind": "Scholarly metadata",
+            "description": "Tax research.", "evidence": "",
+        }
+        self.collect.return_value = ([irrelevant], [])
         create = groq.return_value.chat.completions.create
-        answer = {"sections": [{"title": "", "paragraphs": [
-            {"text": "A mutex is a mutual exclusion lock.", "source_ids": []},
-        ]}]}
-        create.return_value = SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(content=json.dumps(answer)))])
+        raw = ("Companies are moving to post-quantum cryptography because future quantum computers "
+               "could threaten today's public-key cryptography. [[source:999]]\n\n"
+               "**Harvest now, decrypt later:** encrypted data collected today could be decrypted in the future.")
+        create.return_value = SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(content=raw))])
+        response = self.client.post("/api/ai/generate-blog/", {"topic": question}, format="json")
+        self.assertEqual(response.status_code, 200)
+        payload = response.json()
+        self.assertEqual(payload["generation"], "model")
+        self.assertEqual(payload["verification"], "unverified_model_knowledge")
+        self.assertIn("Companies are moving to post-quantum cryptography", payload["content"])
+        self.assertIn("**Harvest now, decrypt later:**", payload["content"])
+        self.assertEqual(payload["sources"], [])
+        self.assertIn("model knowledge", payload["disclaimer"])
+        self.assertNotIn("Tax Cuts", response.content.decode())
+        self.assertEqual(create.call_args.kwargs["messages"][1]["content"], question)
+        self.assertEqual(create.call_count, 1)
+
+    @patch("ai_app.views.Groq")
+    @patch.dict(os.environ, {"GROQ_API_KEY": "disposable-test"})
+    def test_research_still_answers_if_optional_retrieval_crashes(self, groq):
+        self.authenticate()
+        self.collect.side_effect = RuntimeError("provider details")
+        answer = "A mutex is a mutual exclusion lock."
+        create = groq.return_value.chat.completions.create
+        create.return_value = SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(content=answer))])
         response = self.client.post("/api/ai/generate-blog/", {"topic": "What is a mutex?"}, format="json")
         self.assertEqual(response.status_code, 200)
-        self.assertEqual(response.json()["generation"], "model")
-        self.assertEqual(response.json()["verification"], "unverified_model_knowledge")
-        self.assertEqual(len(response.json()["sections"]), 1)
-        self.assertEqual(response.json()["sections"][0]["title"], "")
-        self.assertIn("A mutex is a mutual exclusion lock. (Model knowledge; not sourced.)", response.json()["content"])
-        self.assertFalse(response.json()["sources"][0]["evidence_available"])
-        self.assertTrue(any("unverified model knowledge" in warning for warning in response.json()["warnings"]))
-        self.assertEqual(json.loads(create.call_args.kwargs["messages"][1]["content"])["evidence"], [])
+        self.assertEqual(response.json()["content"], answer)
+        self.assertEqual(response.json()["sources"], [])
+        self.assertNotIn("provider details", response.content.decode())
         self.assertEqual(create.call_count, 1)
 
     @patch("ai_app.views.Groq")
@@ -277,7 +257,7 @@ class AiEndpointTests(SimpleTestCase):
     def test_research_rate_limit(self, groq):
         self.authenticate()
         create = groq.return_value.chat.completions.create
-        create.return_value = SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(content=json.dumps(RESEARCH)))])
+        create.return_value = SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(content=RESEARCH))])
         for _ in range(5):
             self.assertEqual(self.client.post("/api/ai/generate-blog/", {"topic": "Urban trees"}, format="json").status_code, 200)
         self.assertEqual(self.client.post("/api/ai/generate-blog/", {"topic": "Urban trees"}, format="json").status_code, 429)
