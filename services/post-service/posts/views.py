@@ -71,7 +71,7 @@ def create_post(request):
     return Response(serializer.data, status=status.HTTP_201_CREATED)
 
 
-@api_view(['GET', 'PUT', 'PATCH', 'DELETE'])
+@api_view(['GET', 'DELETE'])
 @permission_classes([IsAuthenticatedOrReadOnly])
 def post_detail(request, pk):
     if request.method == 'GET':
@@ -81,16 +81,10 @@ def post_detail(request, pk):
     with transaction.atomic():
         post = get_object_or_404(Post.objects.select_for_update(), pk=pk)
         if post.author_id != int(request.user.id):
-            return Response({'error': 'You can only modify your own posts.'},
+            return Response({'error': 'You can only delete your own posts.'},
                             status=status.HTTP_403_FORBIDDEN)
-        if request.method == 'DELETE':
-            post.delete()
-            return Response(status=status.HTTP_204_NO_CONTENT)
-        serializer = PostSerializer(post, data=request.data, partial=request.method == 'PATCH',
-                                    context={'request': request})
-        serializer.is_valid(raise_exception=True)
-        serializer.save()
-        return Response(serializer.data)
+        post.delete()
+        return Response(status=status.HTTP_204_NO_CONTENT)
 
 
 @api_view(['GET', 'POST'])

@@ -66,8 +66,10 @@ pid = post["id"]
 pp = f"/api/posts/{pid}/"
 call("GET", dp, 404, token=at)
 call("DELETE", pp, 401)
-call("PATCH", pp, 403, {"title": "Not my post"}, bt)
-call("PATCH", pp, 200, {"title": "Compose smoke edited"}, at)
+call("PATCH", pp, 405, {"title": "Not my post"}, bt)
+call("PATCH", pp, 405, {"title": "Compose smoke edited"}, at)
+call("PUT", pp, 405, {"title": "Compose smoke edited", "content": "Changed"}, at)
+assert call("GET", pp, token=at)["title"] == "Compose smoke"
 feed = call("GET", "/api/posts/?page=1&page_size=1&tag=testing", token=bt)
 assert feed["count"] >= 1 and "content" not in feed["results"][0]
 assert feed["results"][0]["id"] == pid

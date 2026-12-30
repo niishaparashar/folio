@@ -16,7 +16,7 @@ docker compose up -d --build --wait
 ```
 
 Open **http://localhost:5173**. Register an account, browse the feed, create a
-draft, publish, edit, and comment. The gateway serves the compiled React app and
+edit private drafts, publish immutable articles, and comment. The gateway serves the compiled React app and
 proxies all API calls through one origin. No direct service or database ports are
 published. Change `FOLIO_PORT` in `.env` if port 5173 is occupied.
 
@@ -93,7 +93,7 @@ All paths below are relative to the gateway.
 - `GET /api/posts/?page=1&page_size=20&search=...&tag=...&author=...`
   returns `count`, `next`, `previous`, `results` with bounded excerpts, tags
   and likes state; full content is only in the detail endpoint
-- `POST /api/posts/create/`, `GET/PATCH/PUT/DELETE /api/posts/{id}/`
+- `POST /api/posts/create/`, `GET/DELETE /api/posts/{id}/` (published articles cannot be edited; their authors may delete them)
 - `POST /api/posts/images/` (authenticated, multipart `image`); `GET /api/posts/images/{uuid}/` serves the owner's image or a published image
 - `GET/POST /api/posts/drafts/`, `GET/PATCH/DELETE /api/posts/drafts/{id}/`,
   `POST /api/posts/drafts/{id}/publish/`
@@ -117,7 +117,7 @@ Profile photos and article images use the existing PostgreSQL database in separa
 
 - Upload a still JPEG, PNG or WebP file up to 5 MiB; other formats, malformed files, and animations are rejected. Images are decoded with bounded dimensions and converted to metadata-free WebP; avatar maximum output edge is 512 pixels, article image maximum edge is 1920 pixels. Avatar input is limited to 16 megapixels, article input to 25 megapixels and 16,384 pixels per side, for decoder memory safety.
 - Avatar and article upload endpoints each have a separate 10-upload/minute per-account limit. Only those two gateway routes allow a 6 MiB multipart body; the existing 1 MiB limit stays elsewhere.
-- A profile photo can be replaced or removed only by its owner. Uploaded article images are private to the owner until a published post references them. The editor previews private images through authenticated requests without making their URLs public. Editing or deleting the last published reference makes the image private again. Unused article image records are retained privately; no automated deletion of draft assets occurs.
+- A profile photo can be replaced or removed only by its owner. Uploaded article images are private to the owner until a published post references them. The editor previews private images through authenticated requests without making their URLs public. Deleting the last published article that references an image makes the image private again. Unused article image records are retained privately; no automated deletion of draft assets occurs.
 - For a public deployment, plan database/storage budgets, abuse quotas and backups before launch. An object store and unused-image lifecycle can be added separately; Kubernetes and cloud configuration are intentionally untouched.
 
 ## Security and reliability

@@ -132,10 +132,9 @@ function PostDetailContent({ id }) {
                             <button className="folio-link-button" onClick={handleLike} disabled={likeBusy} aria-pressed={post.is_liked}>
                                 {post.is_liked ? '♥' : '♡'} {post.likes_count || 0}
                             </button>
-                            {user && user.id === post.author_id && <>
-                                <Link className="folio-link-button" to={`/posts/${post.id}/edit`}>Edit</Link>
+                            {user && user.id === post.author_id &&
                                 <button onClick={() => setDeleteConfirm(true)} style={styles.deleteButton}>Delete</button>
-                            </>}
+                            }
                         </div>
                     </div>
                     {!!post.tags?.length && <div className="folio-tags">{post.tags.map(tag => <span key={tag}>{tag}</span>)}</div>}

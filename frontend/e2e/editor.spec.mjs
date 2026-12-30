@@ -2,7 +2,7 @@ import { test, expect } from '@playwright/test'
 
 test.use({ baseURL: 'http://127.0.0.1:5173', viewport: { width: 1280, height: 900 } })
 
-test('register, sign in, recover a saved draft, publish, edit, and search', async ({ page }) => {
+test('register, sign in, recover a saved draft, publish an immutable article, and search', async ({ page }) => {
     test.setTimeout(60_000)
     const suffix = Date.now().toString(36)
     const email = `ui-${suffix}@example.test`
@@ -182,15 +182,17 @@ test('register, sign in, recover a saved draft, publish, edit, and search', asyn
     expect(human + ai).toBe(100)
     await expect(page.getByText(/not probabilities of authorship/)).toBeVisible()
 
-    await page.getByRole('link', { name: 'Edit', exact: true }).click()
-    await page.getByRole('textbox', { name: 'Headline' }).fill(headline + ' revised')
-    await page.getByRole('button', { name: /save changes/i }).click()
-    await expect(page.getByRole('heading', { name: headline + ' revised' })).toBeVisible()
+    await expect(page.getByRole('link', { name: 'Edit', exact: true })).toHaveCount(0)
+    const publishedUrl = page.url()
+    await page.goto(publishedUrl + '/edit')
+    await expect(page).toHaveURL(publishedUrl)
+    await expect(page.getByRole('heading', { name: headline })).toBeVisible()
+    await expect(page.getByRole('textbox', { name: 'Article content' })).toHaveCount(0)
     await page.goto('/posts')
     await page.getByLabel('Search posts').fill(headline)
     await page.getByRole('button', { name: 'Search', exact: true }).click()
-    await expect(page.getByRole('heading', { name: headline + ' revised' })).toBeVisible()
-    await page.locator('article').filter({ hasText: headline + ' revised' }).getByRole('link', { name: /read more/i }).click()
+    await expect(page.getByRole('heading', { name: headline })).toBeVisible()
+    await page.locator('article').filter({ hasText: headline }).getByRole('link', { name: /read more/i }).click()
     await page.getByRole('button', { name: /analyze writing style/i }).scrollIntoViewIfNeeded()
     await expect(back).toBeInViewport()
     await page.setViewportSize({ width: 390, height: 844 })

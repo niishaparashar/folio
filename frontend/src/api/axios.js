@@ -116,7 +116,6 @@ export const postAPI = {
     getPostsByAuthor: (username, params = {}, signal) => api.get(posts, { params: { ...params, author: username }, signal }),
     getPost: (id, signal) => api.get(posts + id + '/', { signal }),
     createPost: data => api.post(posts + 'create/', data),
-    updatePost: (id, data) => api.patch(posts + id + '/', data),
     deletePost: id => api.delete(posts + id + '/'),
     toggleLike: (id, liked) => api.post(posts + id + '/like/', { liked }),
     getDrafts: signal => api.get(drafts, { signal }),
