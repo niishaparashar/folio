@@ -3,6 +3,7 @@ import { useParams, useNavigate, Link } from 'react-router-dom'
 import { authAPI, postAPI, errorMessage } from '../api/axios'
 import { useAuth } from '../context/AuthContext'
 import BackButton from '../components/BackButton'
+import './ProfileAuth.css'
 
 function Profile() {
     const { username } = useParams()
@@ -121,13 +122,13 @@ function ProfileContent({ username }) {
     const joinDate = new Date(profile.created_at).toLocaleDateString('en-US', { month: 'long', year: 'numeric' })
 
     return (
-        <div style={styles.page}>
+        <div className="folio-profile-page" style={styles.page}>
             <div aria-hidden style={styles.grain} />
 
             {/* Profile Header */}
             <div style={styles.headerWrap}>
                 <div style={styles.headerInner}>
-                    <div style={styles.backRow}><BackButton /></div>
+                    <div className="folio-profile-back" style={styles.backRow}><BackButton /></div>
 
                     {editing ? (
                         <div style={styles.editForm}>
@@ -176,10 +177,7 @@ function ProfileContent({ username }) {
                                 <p style={styles.joined}>Member since {joinDate}</p>
                                 <div style={styles.actions}>
                                     {isOwnProfile ? (
-                                        <>
-                                            <button onClick={startEditing} style={styles.editBtn}>Edit profile</button>
-                                            <Link to="/posts/create" style={styles.writeBtn}>Write a post →</Link><Link to="/posts/drafts" style={styles.writeBtn}>My drafts</Link>
-                                        </>
+                                        <button onClick={startEditing} style={styles.editBtn}>Edit profile</button>
                                     ) : user ? (
                                         <button
                                             onClick={handleFollow}
@@ -208,7 +206,7 @@ function ProfileContent({ username }) {
                     <p style={styles.feedKicker}>
                         {isOwnProfile ? 'YOUR DISPATCHES' : `DISPATCHES BY @${username.toUpperCase()}`}
                     </p>
-                    <form className="folio-filters" onSubmit={e => { e.preventDefault(); setQuery({ page: 1, search: searchInput.trim(), tag: tagInput.trim() }) }}>
+                    <form className="folio-filters folio-profile-filters" onSubmit={e => { e.preventDefault(); setQuery({ page: 1, search: searchInput.trim(), tag: tagInput.trim() }) }}>
                         <label>Search dispatches<input value={searchInput} onChange={e => setSearchInput(e.target.value)} /></label>
                         <label>Tag<input value={tagInput} onChange={e => setTagInput(e.target.value)} /></label>
                         <button type="submit">Search</button>
@@ -271,6 +269,37 @@ function ProfileContent({ username }) {
     )
 }
 
+const control = {
+    display: 'inline-flex',
+    alignItems: 'center',
+    justifyContent: 'center',
+    minHeight: 42,
+    padding: '0 18px',
+    border: '1px solid #645f56',
+    borderRadius: 3,
+    fontFamily: 'DM Sans, sans-serif',
+    fontSize: 13,
+    fontWeight: 600,
+    lineHeight: 1.3,
+    textDecoration: 'none',
+    whiteSpace: 'nowrap',
+    cursor: 'pointer',
+}
+const primary = { ...control, backgroundColor: '#f0e9df', borderColor: '#f0e9df', color: '#1a1816' }
+const secondary = { ...control, backgroundColor: 'transparent', color: '#e7e0d5' }
+const field = {
+    minWidth: 0,
+    width: '100%',
+    padding: '10px 12px',
+    border: '1px solid #645f56',
+    borderRadius: 3,
+    backgroundColor: '#1b1918',
+    color: '#f2ece3',
+    fontSize: 15,
+    lineHeight: 1.55,
+    fontFamily: 'DM Sans, sans-serif',
+}
+
 const styles = {
     page: {
         minHeight: '100vh',
@@ -293,38 +322,40 @@ const styles = {
         display: 'flex',
         alignItems: 'center',
         justifyContent: 'center',
+        padding: 24,
     },
     loadingText: {
-        color: 'rgba(255,255,255,0.3)',
-        fontFamily: 'monospace',
-        fontSize: 11,
-        letterSpacing: '0.2em',
+        color: '#bdb8b0',
+        fontFamily: 'DM Sans, sans-serif',
+        fontSize: 14,
     },
     headerWrap: {
-        borderBottom: '1px solid rgba(255,255,255,0.08)',
-        padding: '24px 24px 40px',
+        borderBottom: '1px solid #343230',
+        padding: '24px 0 32px',
         position: 'relative',
         zIndex: 1,
     },
     headerInner: {
-        maxWidth: '740px',
+        maxWidth: '1100px',
+        padding: '0 24px',
         margin: '0 auto',
     },
-    backRow: { marginBottom: 24 },
+    backRow: { marginBottom: 8 },
     profileRow: {
         display: 'flex',
         alignItems: 'flex-start',
         justifyContent: 'space-between',
-        gap: 32,
+        gap: 24,
+        maxWidth: 820,
     },
-    info: { flex: 1 },
+    info: { flex: 1, minWidth: 0, overflowWrap: 'anywhere' },
     avatar: {
         width: 80,
         height: 80,
         borderRadius: '50%',
-        backgroundColor: 'rgba(255,255,255,0.08)',
-        border: '1px solid rgba(255,255,255,0.12)',
-        color: 'rgba(255,255,255,0.7)',
+        backgroundColor: '#191817',
+        border: '1px solid #645f56',
+        color: '#e7e0d5',
         display: 'flex',
         alignItems: 'center',
         justifyContent: 'center',
@@ -335,234 +366,152 @@ const styles = {
     },
     name: {
         fontFamily: 'Lora, serif',
-        fontSize: 28,
-        fontWeight: 700,
-        color: 'rgba(255,255,255,0.92)',
-        marginBottom: 4,
-        lineHeight: '1.2',
+        fontSize: 'clamp(30px, 4vw, 42px)',
+        fontWeight: 600,
+        color: '#f3eee6',
+        marginBottom: 8,
+        lineHeight: 1.2,
+        letterSpacing: '-0.6px',
     },
     handle: {
-        fontSize: 13,
-        color: 'rgba(255,255,255,0.3)',
-        marginBottom: 12,
+        fontSize: 14,
+        color: '#b3aea5',
+        marginBottom: 14,
     },
     bio: {
-        fontSize: 15,
-        color: 'rgba(255,255,255,0.55)',
-        lineHeight: '1.6',
-        marginBottom: 14,
-        fontWeight: 300,
-        maxWidth: 480,
+        fontSize: 15.5,
+        color: '#c4bfb6',
+        lineHeight: 1.72,
+        marginBottom: 16,
+        fontWeight: 400,
+        maxWidth: 660,
+        whiteSpace: 'pre-wrap',
     },
     stats: {
         display: 'flex',
+        flexWrap: 'wrap',
         alignItems: 'center',
         gap: 8,
-        marginBottom: 6,
+        marginBottom: 8,
     },
-    stat: { fontSize: 13, color: 'rgba(255,255,255,0.45)' },
-    statDot: { color: 'rgba(255,255,255,0.15)', fontSize: 13 },
+    stat: { fontSize: 13, color: '#c4bfb6' },
+    statDot: { color: '#8f8a82', fontSize: 13 },
     joined: {
-        fontSize: 12,
-        color: 'rgba(255,255,255,0.2)',
+        fontSize: 13,
+        color: '#b3aea5',
         marginBottom: 20,
-        fontFamily: 'monospace',
-        letterSpacing: '0.05em',
+        fontFamily: 'DM Sans, sans-serif',
     },
     actions: { display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' },
-    followBtn: {
-        backgroundColor: 'rgba(255,255,255,0.9)',
-        color: '#111',
-        border: 'none',
-        padding: '9px 22px',
-        fontSize: 11,
-        fontWeight: 700,
-        cursor: 'pointer',
-        fontFamily: 'monospace',
-        letterSpacing: '0.15em',
-        textDecoration: 'none',
-        display: 'inline-block',
-    },
-    unfollowBtn: {
-        backgroundColor: 'transparent',
-        color: 'rgba(255,255,255,0.55)',
-        border: '1px solid rgba(255,255,255,0.15)',
-        padding: '9px 22px',
-        fontSize: 11,
-        fontWeight: 700,
-        cursor: 'pointer',
-        fontFamily: 'monospace',
-        letterSpacing: '0.15em',
-    },
-    editBtn: {
-        backgroundColor: 'transparent',
-        color: 'rgba(255,255,255,0.5)',
-        border: '1px solid rgba(255,255,255,0.15)',
-        padding: '8px 18px',
-        fontSize: 11,
-        cursor: 'pointer',
-        fontFamily: 'monospace',
-        letterSpacing: '0.1em',
-    },
-    writeBtn: {
-        backgroundColor: 'rgba(255,255,255,0.9)',
-        color: '#111',
-        padding: '8px 18px',
-        fontSize: 11,
-        fontWeight: 700,
-        textDecoration: 'none',
-        display: 'inline-block',
-        fontFamily: 'monospace',
-        letterSpacing: '0.1em',
-    },
+    followBtn: primary,
+    unfollowBtn: secondary,
+    editBtn: secondary,
     editForm: {
         display: 'flex',
         flexDirection: 'column',
-        gap: 14,
-        maxWidth: 500,
+        gap: 18,
+        maxWidth: 620,
     },
-    editField: { display: 'flex', flexDirection: 'column', gap: 6 },
+    editField: { display: 'flex', flexDirection: 'column', gap: 7 },
     editLabel: {
-        fontSize: 9,
-        letterSpacing: '0.25em',
-        color: 'rgba(255,255,255,0.3)',
-        fontFamily: 'monospace',
-    },
-    editInput: {
-        padding: '9px 12px',
-        border: '1px solid rgba(255,255,255,0.1)',
-        backgroundColor: 'rgba(255,255,255,0.04)',
-        color: 'rgba(255,255,255,0.8)',
-        fontSize: 14,
+        fontSize: 13,
+        fontWeight: 500,
+        color: '#d1c9be',
         fontFamily: 'DM Sans, sans-serif',
-        outline: 'none',
-        borderRadius: 0,
     },
+    editInput: { ...field, minHeight: 42 },
     editHint: {
-        fontSize: 11,
-        color: 'rgba(255,255,255,0.2)',
+        fontSize: 13,
+        color: '#b3aea5',
         margin: 0,
-        fontFamily: 'monospace',
-    },
-    editTextarea: {
-        padding: '9px 12px',
-        border: '1px solid rgba(255,255,255,0.1)',
-        backgroundColor: 'rgba(255,255,255,0.04)',
-        color: 'rgba(255,255,255,0.8)',
-        fontSize: 14,
         fontFamily: 'DM Sans, sans-serif',
-        outline: 'none',
-        resize: 'vertical',
-        borderRadius: 0,
     },
-    editActions: { display: 'flex', gap: 8 },
-    editCancelBtn: {
-        padding: '7px 16px',
-        backgroundColor: 'transparent',
-        color: 'rgba(255,255,255,0.4)',
-        border: '1px solid rgba(255,255,255,0.12)',
-        cursor: 'pointer',
-        fontSize: 9,
-        fontFamily: 'monospace',
-        letterSpacing: '0.15em',
-    },
-    editSaveBtn: {
-        padding: '7px 16px',
-        backgroundColor: 'rgba(255,255,255,0.9)',
-        color: '#111',
-        border: 'none',
-        cursor: 'pointer',
-        fontSize: 9,
-        fontFamily: 'monospace',
-        letterSpacing: '0.15em',
-        fontWeight: 700,
-    },
+    editTextarea: { ...field, minHeight: 100, resize: 'vertical' },
+    editActions: { display: 'flex', gap: 10, flexWrap: 'wrap' },
+    editCancelBtn: secondary,
+    editSaveBtn: primary,
     editError: {
-        fontSize: 12,
-        color: 'rgba(220,80,80,0.8)',
+        fontSize: 14,
+        color: '#f6a6a6',
+        lineHeight: 1.5,
+        overflowWrap: 'anywhere',
         fontFamily: 'DM Sans, sans-serif',
     },
     layout: {
-        maxWidth: '740px',
+        maxWidth: '1100px',
         margin: '0 auto',
-        padding: '40px 24px',
+        padding: '32px 24px 48px',
         position: 'relative',
         zIndex: 1,
     },
     feedKicker: {
-        fontSize: 9,
-        letterSpacing: '0.3em',
-        color: 'rgba(255,255,255,0.3)',
-        fontFamily: 'monospace',
-        marginBottom: 24,
-        paddingBottom: 16,
-        borderBottom: '1px solid rgba(255,255,255,0.07)',
+        fontSize: 11,
+        letterSpacing: '0.16em',
+        color: '#d3c9b8',
+        fontWeight: 600,
+        fontFamily: 'JetBrains Mono, monospace',
+        marginBottom: 18,
+        paddingBottom: 14,
+        borderBottom: '1px solid #343230',
+        overflowWrap: 'anywhere',
     },
     empty: { textAlign: 'center', padding: '48px 0' },
     emptyText: {
-        color: 'rgba(255,255,255,0.25)',
+        color: '#c4bfb6',
         fontSize: 15,
         marginBottom: 16,
     },
-    emptyBtn: {
-        display: 'inline-block',
-        backgroundColor: 'rgba(255,255,255,0.9)',
-        color: '#111',
-        padding: '8px 18px',
-        fontSize: 11,
-        fontFamily: 'monospace',
-        letterSpacing: '0.1em',
-        fontWeight: 700,
-        textDecoration: 'none',
-    },
+    emptyBtn: primary,
     card: {
-        padding: '24px 0',
-        borderBottom: '1px solid rgba(255,255,255,0.07)',
-        cursor: 'pointer',
+        padding: '27px 0',
+        borderBottom: '1px solid #343230',
+        overflowWrap: 'anywhere',
     },
-    cardMeta: { marginBottom: 8 },
+    cardMeta: { marginBottom: 10 },
     date: {
-        fontSize: 12,
-        color: 'rgba(255,255,255,0.25)',
-        fontFamily: 'monospace',
-        letterSpacing: '0.05em',
+        fontSize: 13,
+        color: '#b3aea5',
+        fontFamily: 'DM Sans, sans-serif',
     },
     cardTitle: {
         fontFamily: 'Lora, serif',
-        fontSize: 20,
+        fontSize: 'clamp(22px, 2.2vw, 25px)',
         fontWeight: 600,
-        color: 'rgba(255,255,255,0.88)',
-        marginBottom: 8,
-        lineHeight: '1.4',
+        color: '#f0eae1',
+        marginBottom: 9,
+        lineHeight: 1.35,
+        letterSpacing: '-0.2px',
     },
     excerpt: {
-        fontSize: 14,
-        color: 'rgba(255,255,255,0.4)',
-        lineHeight: '1.7',
-        marginBottom: 14,
-        fontWeight: 300,
+        fontSize: 15.5,
+        color: '#c4bfb6',
+        lineHeight: 1.72,
+        marginBottom: 17,
+        fontWeight: 400,
     },
     cardFooter: {
         display: 'flex',
         alignItems: 'center',
         justifyContent: 'space-between',
+        gap: 12,
+        flexWrap: 'wrap',
     },
     readMore: {
         fontSize: 13,
-        color: 'rgba(255,255,255,0.5)',
-        fontWeight: 500,
+        color: '#e7e0d5',
+        fontWeight: 600,
         textDecoration: 'none',
     },
     likeBtn: {
-        fontSize: 13,
-        color: 'rgba(255,255,255,0.25)',
+        fontSize: 14,
+        color: '#bcb6ad',
         background: 'none',
         border: 'none',
         cursor: 'pointer',
         padding: 0,
         fontFamily: 'DM Sans, sans-serif',
     },
-    likeBtnActive: { color: '#e0245e' },
+    likeBtnActive: { color: '#f36b94' },
 }
 
 export default Profile
