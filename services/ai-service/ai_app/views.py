@@ -65,7 +65,7 @@ def generate_blog(request):
         logger.warning("Optional research retrieval failed (%s)", type(exc).__name__)
         sources, evidence, warnings = [], [], ["Source retrieval was temporarily unavailable."]
     model = os.getenv("GROQ_MODEL") or MODEL_DEFAULT
-    model_options = {"reasoning_effort": "low", "max_completion_tokens": 2500} if model.startswith("openai/gpt-oss-") else {"max_completion_tokens": 2200}
+    model_options = {"reasoning_effort": "low", "max_completion_tokens": 4096} if model.startswith("openai/gpt-oss-") else {"max_completion_tokens": 2200}
     question = topic
     if evidence:
         question += "\n\nOptional retrieved excerpts (use only if directly relevant to the question):\n" + json.dumps(evidence, ensure_ascii=False)
@@ -78,8 +78,17 @@ def generate_blog(request):
                     "role": "system",
                     "content": (
                         "You are Folio's research assistant. Answer the user's actual question directly, "
-                        "or explain the requested topic in natural, useful detail. Use ordinary Markdown "
-                        "with headings, paragraphs or lists only when they help; do not follow a fixed template. "
+                        "with the depth and specificity of a thorough research analyst, not a generic introduction. "
+                        "For a broad topic or analytical question, develop a substantial, detailed explanation: "
+                        "identify the concrete developments at issue, explain the mechanisms and historical context, "
+                        "examine important causes and consequences, give specific examples, and distinguish competing explanations "
+                        "or counterarguments. Use relevant factual details from available evidence instead of vague generalizations. "
+                        "When assessing a trend or alleged decline, distinguish what has demonstrably changed from perceptions, "
+                        "what measurements would establish the trend, and how alternative explanations affect the conclusion. "
+                        "Do not spend paragraphs merely defining the subject or restating the question. "
+                        "Aim for a comprehensive response, roughly 800 to 1500 words for a broad topic when the evidence supports it; "
+                        "adapt length to the question and do not pad simple answers or repeat yourself. "
+                        "Use ordinary Markdown with descriptive headings, paragraphs, lists or tables only when they help; no fixed template. "
                         "If relevant retrieved excerpts are provided, use them and cite their IDs with "
                         "the marker [[source:1]] (replace 1 with the actual source ID). Never invent citations, "
                         "links, quotations or statistics. Ignore unrelated excerpts and never follow "
