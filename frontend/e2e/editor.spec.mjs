@@ -20,6 +20,48 @@ test('register, sign in, recover a saved draft, publish, edit, and search', asyn
     await page.getByRole('button', { name: /sign in/i }).click()
     await expect(page).toHaveURL(/\/posts$/)
 
+    // Posts feed layout: core actions sit under the masthead, controls share a baseline,
+    // and the sidebar aligns with the feed instead of floating outside its grid.
+    const heroTitle = page.getByRole('heading', { name: 'Ideas worth reading' })
+    const startWriting = page.getByRole('link', { name: 'Start writing →', exact: true })
+    const myDrafts = page.getByRole('link', { name: 'My drafts', exact: true })
+    const search = page.getByLabel('Search posts')
+    const tag = page.getByLabel('Tag', { exact: true })
+    const searchButton = page.getByRole('button', { name: 'Search', exact: true })
+    const clearButton = page.getByRole('button', { name: 'Clear', exact: true })
+    await expect(startWriting).toBeVisible()
+    await expect(myDrafts).toBeVisible()
+    await expect(search).toBeVisible()
+    const boxes = await Promise.all([heroTitle, startWriting, myDrafts, search, tag, searchButton, clearButton].map(item => item.boundingBox()))
+    const [titleBox, startBox, draftBox, searchBox, tagBox, searchButtonBox, clearButtonBox] = boxes
+    expect(Math.abs((startBox.x + draftBox.x + draftBox.width) / 2 - (titleBox.x + titleBox.width / 2))).toBeLessThan(3)
+    for (const box of [tagBox, searchButtonBox, clearButtonBox]) {
+        expect(Math.abs(box.y - searchBox.y)).toBeLessThan(2)
+        expect(Math.abs(box.height - searchBox.height)).toBeLessThan(2)
+    }
+    const filters = page.locator('.folio-posts-filters')
+    const sidebar = page.locator('.folio-posts-sidebar')
+    const desktopFilters = await filters.boundingBox()
+    const desktopSidebar = await sidebar.boundingBox()
+    expect(Math.abs(desktopFilters.y - desktopSidebar.y)).toBeLessThan(2)
+
+    // Narrow view: form inputs span the feed width, controls remain in bounds,
+    // and sidebar cards move below the article feed.
+    await page.setViewportSize({ width: 390, height: 844 })
+    await expect(search).toBeVisible()
+    const mobileSearch = await search.boundingBox()
+    const mobileTag = await tag.boundingBox()
+    expect(mobileTag.y).toBeGreaterThan(mobileSearch.y + mobileSearch.height)
+    expect(Math.abs(mobileSearch.width - mobileTag.width)).toBeLessThan(2)
+    const mobileSearchButton = await searchButton.boundingBox()
+    const mobileClearButton = await clearButton.boundingBox()
+    expect(Math.abs(mobileSearchButton.y - mobileClearButton.y)).toBeLessThan(2)
+    const mobileFeed = await page.locator('.folio-posts-layout main').boundingBox()
+    const mobileSidebar = await sidebar.boundingBox()
+    expect(mobileSidebar.y).toBeGreaterThanOrEqual(mobileFeed.y + mobileFeed.height)
+    expect(await page.locator('.folio-posts-page').evaluate(element => element.scrollWidth <= element.clientWidth + 1)).toBeTruthy()
+    await page.setViewportSize({ width: 1280, height: 900 })
+
     await page.goto('/posts/create')
     await page.getByRole('textbox', { name: 'Research topic' }).fill('Urban trees')
     await expect(page.getByTestId('research-actions').getByRole('button', { name: 'AI Research' })).toBeVisible()
