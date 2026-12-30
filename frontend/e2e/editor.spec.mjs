@@ -26,16 +26,24 @@ test('register, sign in, recover a saved draft, publish, edit, and search', asyn
     await expect(page.getByTestId('research-actions').getByRole('button', { name: 'Find Sources' })).toBeVisible()
     await page.getByRole('button', { name: 'AI Research' }).click()
     await expect(page.getByText(/AI research is not configured/)).toBeVisible()
-    // A malformed provider completion yields a clearly labelled checklist, not a false AI success.
+    // The real research surface renders substantive paragraphs with only retrieved source links.
     await page.route('**/api/ai/generate-blog/', route => route.fulfill({
-        status: 200,
-        contentType: 'application/json',
-        body: JSON.stringify({topic: 'Urban trees', content: '### Background questions\n\n- What evidence should I check?',
-            generation: 'template', disclaimer: 'This is Folio’s general checklist, not AI-generated research.'}),
+        status: 200, contentType: 'application/json',
+        body: JSON.stringify({topic: 'Urban trees', content: '### Overview\n\nUrban trees provide shade.',
+            generation: 'model', disclaimer: 'AI synthesis, not a fact-check.',
+            sections: [{title: 'Overview', paragraphs: [{text: 'Urban trees provide shade and may reduce local temperatures.', source_ids: [1]}]}],
+            sources: [{id: 1, title: 'Urban tree', url: 'https://en.wikipedia.org/?curid=587',
+                provider: 'Wikipedia', kind: 'Encyclopedia introduction', description: 'Background.', evidence_available: true},
+                {id: 2, title: 'Title only', url: 'https://doi.org/10.1234/titleonly',
+                    provider: 'Crossref', kind: 'Scholarly metadata', description: 'Publication record.', evidence_available: false}],
+            warnings: []}),
     }))
     await page.getByRole('button', { name: 'AI Research' }).click()
-    await expect(page.getByText(/FOLIO CHECKLIST · URBAN TREES/)).toBeVisible()
-    await expect(page.getByText(/not AI-generated research/)).toBeVisible()
+    await expect(page.getByText(/RESEARCH BRIEF · URBAN TREES/)).toBeVisible()
+    await expect(page.getByTestId('research-brief').getByText(/Urban trees provide shade/)).toBeVisible()
+    await expect(page.getByRole('link', { name: 'Source 1: Urban tree' })).toHaveAttribute('href', 'https://en.wikipedia.org/?curid=587')
+    await expect(page.getByRole('link', { name: 'Source 2: Title only' })).toHaveCount(0)
+    await expect(page.getByText(/Reading list only/)).toBeVisible()
     await page.unroute('**/api/ai/generate-blog/')
 
     await page.getByRole('textbox', { name: 'Headline' }).fill(headline)

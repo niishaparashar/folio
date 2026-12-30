@@ -4,7 +4,7 @@ import { postAPI, aiAPI, errorMessage } from '../api/axios'
 import { useAuth } from '../context/AuthContext'
 import { getSession } from '../api/session'
 import { draftKey, readDraftBackup, writeEditorBackup, stampDraft, removeDraftBackup, clearDraftCopies } from '../api/draftStorage'
-import ReactMarkdown from 'react-markdown'
+import ResearchBrief from '../components/folio/ResearchBrief'
 
 function CreatePost() {
     const { id, draftId } = useParams()
@@ -40,10 +40,9 @@ function Editor({ userId, sessionId, postId, routeDraftId }) {
     const [loadError, setLoadError] = useState('')
     const [saveStatus, setSaveStatus] = useState(initialBackup?.pending ? 'Recovered local copy' : '')
     const [topic, setTopic] = useState('')
-    const [aiContent, setAiContent] = useState('')
+    const [aiResult, setAiResult] = useState(null)
     const [aiTitle, setAiTitle] = useState('')
     const [aiDisclaimer, setAiDisclaimer] = useState('')
-    const [aiGeneration, setAiGeneration] = useState('model')
     const [showAiPanel, setShowAiPanel] = useState(false)
     const [sources, setSources] = useState(null)
     const [sourcesLoading, setSourcesLoading] = useState(false)
@@ -163,11 +162,10 @@ function Editor({ userId, sessionId, postId, routeDraftId }) {
         try {
             const response = await aiAPI.generateBlog(trimmed)
             if (response.data.content) {
-                setAiContent(response.data.content)
+                setAiResult(response.data)
                 setAiTitle(trimmed)
-                setAiGeneration(response.data.generation || 'model')
                 setShowAiPanel(true)
-                setAiDisclaimer(response.data.disclaimer || 'Model-generated notes are unverified. Check independent sources.')
+                setAiDisclaimer(response.data.disclaimer || 'Check the original sources before citing.')
             } else {
                 setResearchError('AI returned no content. Try a different topic.')
             }
@@ -284,7 +282,7 @@ function Editor({ userId, sessionId, postId, routeDraftId }) {
                         onChange={(e) => setContent(e.target.value)}
                         disabled={loading}
                         aria-label="Article content" maxLength={100000}
-                        placeholder="Write your dispatch here. Use unverified AI research notes as a starting point, then verify sources and write in your own words…"
+                        placeholder="Write your dispatch here. Use the research brief as a starting point, verify its sources and write in your own words…"
                         style={styles.textarea}
                         required
                     />
@@ -297,7 +295,7 @@ function Editor({ userId, sessionId, postId, routeDraftId }) {
                 <div style={styles.aiPanel}>
                     <p style={styles.panelLabel}>AI RESEARCH DESK</p>
                     <p style={styles.aiDesc}>
-                        Explore a topic with model-generated questions or source lookup. Find sources sends your research topic, not your article, to Wikipedia and Crossref. Verify original sources before citing.
+                        AI Research retrieves source excerpts and synthesizes a factual brief with clickable citations. Find Sources returns links alone. Only your research topic is sent to Wikipedia and Crossref; the topic and excerpts go to Groq, not your article.
                     </p>
 
                     <div style={styles.aiControls}>
@@ -347,11 +345,11 @@ function Editor({ userId, sessionId, postId, routeDraftId }) {
                     {showAiPanel && !aiLoading && (
                         <div style={styles.aiResult}>
                             <div style={styles.aiResultHeader}>
-                                <span style={styles.aiResultTitle}>{aiGeneration === 'template' ? 'FOLIO CHECKLIST' : aiGeneration === 'mixed' ? 'AI NOTES + FOLIO CHECKLIST' : 'UNVERIFIED NOTES'} · {aiTitle.toUpperCase()}</span>
+                                <span style={styles.aiResultTitle}>{aiResult?.generation === 'sources_only' ? 'SOURCE MATERIAL' : 'RESEARCH BRIEF'} · {aiTitle.toUpperCase()}</span>
                                 <button onClick={() => setShowAiPanel(false)} style={styles.closeBtn}>✕</button>
                             </div>
                             <div style={styles.aiResultBody}>
-                                <ReactMarkdown skipHtml>{aiContent}</ReactMarkdown>
+                                {aiResult && <ResearchBrief result={aiResult} />}
                             </div>
                             <div style={styles.aiResultFooter}>
                                 <p style={styles.aiWarning}>
@@ -364,7 +362,7 @@ function Editor({ userId, sessionId, postId, routeDraftId }) {
                     {!showAiPanel && !aiLoading && (
                         <div style={styles.aiEmpty}>
                             <p style={styles.aiEmptyText}>
-                                Research a topic to get started.<br />Unverified notes and fact-checking prompts appear here.
+                                Research a topic to get started.<br />A cited research brief appears here.
                             </p>
                         </div>
                     )}
